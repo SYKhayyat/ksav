@@ -2476,6 +2476,443 @@ fn first_words(text: &str, n: usize) -> String {
 /// `noteflow`: where a note goes when it is hung, moved or split, and what
 /// deleting one takes with it — `at`, `scope`, `delete`, `delete-into`,
 /// `unwrap-range` and `para-in-note`.
+
+// ---------------------------------------------------------------- deferred pairs
+
+fn note_lang(name: &str) -> &'static str {
+    if name.chars().any(|c| ('\u{0590}'..='\u{05ff}').contains(&c)) {
+        "he"
+    } else {
+        "en"
+    }
+}
+
+fn ref_word(lang: &str) -> &'static str {
+    if lang == "en" {
+        "note_named"
+    } else {
+        "הערה_בשם"
+    }
+}
+
+fn def_word(lang: &str) -> &'static str {
+    if lang == "en" {
+        "note_body"
+    } else {
+        "גוף_הערה"
+    }
+}
+
+fn default_kind(lang: &str) -> &'static str {
+    if lang == "en" {
+        "fnote"
+    } else {
+        "הערה"
+    }
+}
+
+fn kind_arg(lang: &str) -> &'static str {
+    if lang == "en" {
+        "kind"
+    } else {
+        "סוג"
+    }
+}
+
+fn reference_text(name: &str, kind: Option<&str>, rest: &str, lang: &str, hash: bool) -> String {
+    let mut args = vec![format!("\"{name}\"")];
+    if let Some(k) = kind {
+        if k != default_kind(lang) {
+            args.push(format!("{}: {}", kind_arg(lang), k));
+        }
+    }
+    if !rest.is_empty() {
+        args.push(rest.to_string());
+    }
+    format!(
+        "{}{}({})",
+        if hash { "#" } else { "" },
+        ref_word(lang),
+        args.join(", ")
+    )
+}
+
+fn definition_text(name: &str, body: &str, lang: &str) -> String {
+    format!("#{}(\"{}\")[{}]", def_word(lang), name, body)
+}
+
+fn next_free_name(parts: &crate::docmodel::Deferred) -> String {
+    let mut taken = std::collections::HashSet::new();
+    for r in &parts.refs {
+        taken.insert(r.name.clone());
+    }
+    for d in &parts.defs {
+        taken.insert(d.name.clone());
+    }
+    let mut n = 1usize;
+    loop {
+        let s = n.to_string();
+        if !taken.contains(&s) {
+            return s;
+        }
+        n += 1;
+    }
+}
+
+fn marker_pos(parts: &crate::docmodel::Deferred, name: &str) -> Option<usize> {
+    parts.refs.iter().find(|r| r.name == name).map(|r| r.from)
+}
+
+/// The body this one belongs after and before, in reading order.
+fn neighbours<'a>(
+    parts: &'a crate::docmodel::Deferred,
+    name: Option<&str>,
+) -> (
+    Option<&'a crate::docmodel::Def>,
+    Option<&'a crate::docmodel::Def>,
+) {
+    let last = parts.defs.last();
+    let Some(name) = name else {
+        return (last, None);
+    };
+    let Some(mine) = marker_pos(parts, name) else {
+        return (last, None);
+    };
+    let mut after: Option<&crate::docmodel::Def> = None;
+    let mut before: Option<&crate::docmodel::Def> = None;
+    for d in &parts.defs {
+        if d.name == name {
+            continue;
+        }
+        let pos = marker_pos(parts, &d.name).unwrap_or(usize::MAX);
+        if pos < mine {
+            after = Some(d);
+        } else if before.is_none() {
+            before = Some(d);
+        }
+    }
+    (after, before)
+}
+
+/// Where a new body goes in the file home, and where its definition starts.
+fn file_new_body(
+    text: &str,
+    entry: &str,
+    name: Option<&str>,
+    parts: &crate::docmodel::Deferred,
+) -> (String, usize, usize) {
+    let (after, before) = neighbours(parts, name);
+    if let Some(a) = after {
+        let at = a.to;
+        return (
+            format!("{}\n{}{}", &text[..at], entry, &text[at..]),
+            at + 1,
+            at + 1,
+        );
+    }
+    if let Some(b) = before {
+        let at = text[..b.from].rfind('\n').map_or(0, |i| i + 1);
+        return (format!("{}{}\n{}", &text[..at], entry, &text[at..]), at, at);
+    }
+    if let Some((_, _, inner_from, inner_to)) = parts.region {
+        let pad = if text[inner_from..inner_to].trim().is_empty() {
+            "\n"
+        } else {
+            ""
+        };
+        let at = inner_to;
+        return (
+            format!("{}{}{}\n{}", &text[..at], pad, entry, &text[at..]),
+            at + pad.len(),
+            at + pad.len(),
+        );
+    }
+    if let Some(last) = parts.defs.last() {
+        let at = last.to;
+        return (
+            format!("{}\n{}{}", &text[..at], entry, &text[at..]),
+            at + 1,
+            at + 1,
+        );
+    }
+    let trimmed = text.trim_end();
+    let out = format!("{}\n\n{}\n", trimmed, entry);
+    (out, trimmed.len() + 2, trimmed.len() + 2)
+}
+
+/// The start of the line, taking the preceding newline when the span stands alone.
+fn line_start_alone(text: &str, from: usize, to: usize) -> usize {
+    let ls = text[..from].rfind('\n').map_or(0, |i| i + 1);
+    if !text[ls..from].trim().is_empty() {
+        return from;
+    }
+    let le = text[to..].find('\n').map_or(text.len(), |i| to + i);
+    if !text[to..le].trim().is_empty() {
+        return from;
+    }
+    if ls == 0 {
+        0
+    } else {
+        ls - 1
+    }
+}
+
+fn line_end_alone(text: &str, from: usize, to: usize) -> usize {
+    let ls = text[..from].rfind('\n').map_or(0, |i| i + 1);
+    if !text[ls..from].trim().is_empty() {
+        return to;
+    }
+    let le = text[to..].find('\n').map_or(text.len(), |i| to + i);
+    if !text[to..le].trim().is_empty() {
+        return to;
+    }
+    le
+}
+
+struct InlineNote {
+    from: usize,
+    to: usize,
+    args: String,
+    body_from: usize,
+    body_to: usize,
+    hash: bool,
+    cmd: String,
+}
+
+/// The innermost inline note whose body holds pos.
+fn inline_note_at(text: &str, pos: usize) -> Option<InlineNote> {
+    let rows = crate::noteindex::Doc::new(text, Rules::app()).notes();
+    let facts = scan_bytes(text, false);
+    let closes: std::collections::HashMap<usize, usize> = facts.closes.iter().copied().collect();
+    let mut best: Option<InlineNote> = None;
+    for n in &rows {
+        if !n.has_body || n.body_from > n.body_to || n.body_to > text.len() {
+            continue;
+        }
+        if pos < n.from || pos > n.body_to + 1 {
+            continue;
+        }
+        let hash = text.as_bytes().get(n.from) == Some(&b'#');
+        let name_start = n.from + usize::from(hash);
+        let name_end = name_start + n.command.len();
+        if name_end > text.len() {
+            continue;
+        }
+        let mut k = name_end;
+        while k < text.len() && text.as_bytes()[k].is_ascii_whitespace() {
+            k += 1;
+        }
+        let mut args = String::new();
+        if text.as_bytes().get(k) == Some(&b'(') {
+            let Some(&close) = closes.get(&k) else {
+                continue;
+            };
+            args = text[k + 1..close].trim().to_string();
+            k = close + 1;
+            while k < text.len() && text.as_bytes()[k].is_ascii_whitespace() {
+                k += 1;
+            }
+        }
+        if text.as_bytes().get(k) != Some(&b'[') {
+            continue;
+        }
+        let Some(&body_close) = closes.get(&k) else {
+            continue;
+        };
+        let found = InlineNote {
+            from: n.from,
+            to: body_close + 1,
+            args,
+            body_from: k + 1,
+            body_to: body_close,
+            hash,
+            cmd: n.command.clone(),
+        };
+        if best.as_ref().is_none_or(|b| found.from > b.from) {
+            best = Some(found);
+        }
+    }
+    best
+}
+
+fn defer_inline_note(text: &str, pos: usize) -> Option<(String, usize)> {
+    let note = inline_note_at(text, pos)?;
+    let parts = crate::docmodel::deferred_of(text);
+    let name = next_free_name(&parts);
+    let body = &text[note.body_from..note.body_to];
+    let lang = note_lang(&note.cmd);
+    let kind = if note.cmd == default_kind(lang) {
+        None
+    } else {
+        Some(note.cmd.as_str())
+    };
+    let marker = reference_text(&name, kind, &note.args, lang, note.hash);
+    let with_marker = format!("{}{}{}", &text[..note.from], marker, &text[note.to..]);
+    let entry = definition_text(&name, body, lang);
+    let (out, _, _) = file_new_body(&with_marker, &entry, Some(&name), &parts);
+    Some((out, note.from + marker.len()))
+}
+
+fn insert_deferred(text: &str, pos: usize, lang: &str) -> (String, usize) {
+    let parts = crate::docmodel::deferred_of(text);
+    let name = next_free_name(&parts);
+    let marker = reference_text(&name, None, "", lang, true);
+    let with_marker = format!("{}{}{}", &text[..pos], marker, &text[pos..]);
+    let entry = definition_text(&name, "", lang);
+    let (out, at, _) = file_new_body(&with_marker, &entry, Some(&name), &parts);
+    (out, at + entry.len() - 1)
+}
+
+fn inline_deferred_note(text: &str, pos: usize) -> Option<(String, usize)> {
+    let parts = crate::docmodel::deferred_of(text);
+    let refs: Vec<&crate::docmodel::Ref> = parts
+        .refs
+        .iter()
+        .filter(|r| pos >= r.from && pos <= r.to)
+        .collect();
+    let r = refs.iter().max_by_key(|r| r.from)?;
+    if parts.refs.iter().filter(|o| o.name == r.name).count() > 1 {
+        return None;
+    }
+    let def = parts.defs.iter().find(|d| d.name == r.name)?;
+    let body = &text[def.body_from..def.body_to];
+    let cmd = r
+        .kind
+        .clone()
+        .unwrap_or_else(|| default_kind(r.lang).to_string());
+    let call = format!(
+        "{}{}{}[{}]",
+        if r.hash { "#" } else { "" },
+        cmd,
+        if r.rest.is_empty() {
+            String::new()
+        } else {
+            format!("({})", r.rest)
+        },
+        body
+    );
+    let def_from = line_start_alone(text, def.from, def.to);
+    let def_to = line_end_alone(text, def.from, def.to);
+    let edits = vec![
+        (r.from, r.to, call.clone()),
+        (def_from, def_to, String::new()),
+    ];
+    let mut out = text.to_string();
+    let mut sorted = edits;
+    sorted.sort_by(|a, b| b.0.cmp(&a.0));
+    for (from, to, insert) in sorted {
+        out = format!("{}{}{}", &out[..from], insert, &out[to..]);
+    }
+    if crate::docmodel::deferred_of(&out).defs.is_empty() {
+        out = format!("{}\n", out.trim_end());
+    }
+    let caret = if r.from < def_from {
+        r.from + call.len()
+    } else {
+        r.from + call.len() - (def_to - def_from)
+    };
+    Some((out, caret.min(out.len())))
+}
+
+fn create_body_for(text: &str, name: &str) -> (String, usize) {
+    let parts = crate::docmodel::deferred_of(text);
+    let lang = parts
+        .refs
+        .iter()
+        .find(|r| r.name == name)
+        .map_or("he", |r| r.lang);
+    let entry = definition_text(name, "", lang);
+    let (out, at, _) = file_new_body(text, &entry, Some(name), &parts);
+    (out, at + entry.len() - 1)
+}
+
+fn defer_all_inline(text: &str) -> (String, usize) {
+    let mut out = text.to_string();
+    let mut moved = 0usize;
+    loop {
+        let rows = crate::noteindex::Doc::new(&out, Rules::app()).notes();
+        let mut chosen: Option<usize> = None;
+        for n in &rows {
+            if !n.has_body {
+                continue;
+            }
+            let inside_other = rows.iter().any(|o| {
+                o.has_body
+                    && !(o.from == n.from && o.to == n.to)
+                    && o.from <= n.from
+                    && o.to >= n.to
+            });
+            if inside_other {
+                continue;
+            }
+            if chosen.is_none_or(|c| n.from < c) {
+                chosen = Some(n.from);
+            }
+        }
+        let Some(at) = chosen else { break };
+        let Some((next, _)) = defer_inline_note(&out, at + 1) else {
+            break;
+        };
+        out = next;
+        moved += 1;
+    }
+    (out, moved)
+}
+
+fn inline_all_deferred(text: &str) -> (String, usize) {
+    let parts = crate::docmodel::deferred_of(text);
+    let mut edits: Vec<(usize, usize, String)> = Vec::new();
+    let mut moved = 0usize;
+    for r in &parts.refs {
+        if parts.refs.iter().filter(|o| o.name == r.name).count() > 1 {
+            continue;
+        }
+        let Some(def) = parts.defs.iter().find(|d| d.name == r.name) else {
+            continue;
+        };
+        let body = &text[def.body_from..def.body_to];
+        let cmd = r
+            .kind
+            .clone()
+            .unwrap_or_else(|| default_kind(r.lang).to_string());
+        let call = format!(
+            "{}{}{}[{}]",
+            if r.hash { "#" } else { "" },
+            cmd,
+            if r.rest.is_empty() {
+                String::new()
+            } else {
+                format!("({})", r.rest)
+            },
+            body
+        );
+        edits.push((r.from, r.to, call));
+        edits.push((
+            line_start_alone(text, def.from, def.to),
+            line_end_alone(text, def.from, def.to),
+            String::new(),
+        ));
+        moved += 1;
+    }
+    if moved == 0 {
+        return (text.to_string(), 0);
+    }
+    edits.sort_by(|a, b| b.0.cmp(&a.0));
+    let mut out = text.to_string();
+    let mut last = usize::MAX;
+    for (from, to, insert) in edits {
+        if to > last {
+            continue;
+        }
+        out = format!("{}{}{}", &out[..from], insert, &out[to..]);
+        last = from;
+    }
+    if crate::docmodel::deferred_of(&out).defs.is_empty() {
+        out = format!("{}\n", out.trim_end());
+    }
+    (out, moved)
+}
+
 pub fn noteflow_request(input: &str) -> Reply {
     let v = match request(input) {
         Ok(v) => v,
@@ -2653,6 +3090,51 @@ pub fn noteflow_request(input: &str) -> Reply {
                         Reply::ok(json!({ "edit": { "text": out, "caret": caret16 } }))
                     }
                 }
+            }
+            "defer" => {
+                let moved = inline_note_at(text, pos).is_some();
+                let made = if moved {
+                    defer_inline_note(text, pos)
+                } else {
+                    let lang = v.get("lang").and_then(Value::as_str).unwrap_or("he");
+                    Some(insert_deferred(text, pos, lang))
+                };
+                Reply::ok(match made {
+                    Some((out, caret)) => {
+                        json!({ "edit": { "text": out, "caret": u16(&out, caret), "moved": moved } })
+                    }
+                    None => json!({ "edit": Value::Null }),
+                })
+            }
+            "inline" => {
+                let made = if v.get("all").and_then(Value::as_bool).unwrap_or(false) {
+                    let (out, moved) = inline_all_deferred(text);
+                    Some((out, moved))
+                } else {
+                    inline_deferred_note(text, pos).map(|(out, caret)| (out, caret))
+                };
+                Reply::ok(match made {
+                    Some((out, caret))
+                        if v.get("all").and_then(Value::as_bool).unwrap_or(false) =>
+                    {
+                        json!({ "edit": { "text": out, "moved": caret } })
+                    }
+                    Some((out, caret)) => {
+                        json!({ "edit": { "text": out, "caret": u16(&out, caret) } })
+                    }
+                    None => json!({ "edit": Value::Null }),
+                })
+            }
+            "defer-all" => {
+                let (out, moved) = defer_all_inline(text);
+                Reply::ok(
+                    json!({ "edit": if moved == 0 { Value::Null } else { json!({ "text": out, "moved": moved }) } }),
+                )
+            }
+            "create-body" => {
+                let name = v.get("name").and_then(Value::as_str).unwrap_or("");
+                let (out, caret) = create_body_for(text, name);
+                Reply::ok(json!({ "edit": { "text": out, "caret": u16(&out, caret) } }))
             }
             other => Reply::fail(format!("noteflow: unknown operation {other}")),
         }

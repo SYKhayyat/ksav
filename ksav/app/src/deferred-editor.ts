@@ -26,14 +26,7 @@ function grouping(): boolean {
 import { EditorView, hoverTooltip } from "@codemirror/view";
 import { isolateHistory } from "@codemirror/commands";
 import {
-  createBody,
-  deferAllInlineNotes,
-  deferInlineNote,
   deferredNear,
-  inlineAllDeferredNotes,
-  inlineDeferredNote,
-  inlineNoteAt,
-  insertDeferred,
   jump,
   problems,
   scan,
@@ -41,6 +34,7 @@ import {
   type Elsewhere,
   type Ref,
 } from "./deferred";
+import { noteFlow } from "./edits";
 import type { Problem } from "./deferred";
 import * as runtime from "./runtime";
 import { setStatus } from "./runtime";
@@ -102,8 +96,10 @@ export function jumpDeferred(view: EditorView): boolean {
         return;
       }
       if (j.kind === "bodyMissing") {
-        const c = createBody(text, j.name, grouping());
-        apply(view, c.text, c.caret);
+        const answer = await noteFlow(text, "create-body", { name: j.name, grouped: grouping() });
+        const c = answer.edit;
+        if (!c || docTextOf(view.state.doc) !== text) return;
+        apply(view, c.text, c.caret ?? 0);
         setStatus(tf("deferWroteBody", j.name), "ok");
         return;
       }
@@ -127,63 +123,85 @@ export function jumpDeferred(view: EditorView): boolean {
 export function deferHere(view: EditorView, lang: "he" | "en" = "he"): boolean {
   const text = docTextOf(view.state.doc);
   const pos = view.state.selection.main.head;
-  const note = inlineNoteAt(text, pos);
-  if (note) {
-    // Exiling an existing note takes its spelling from the note itself; only a
-    // note written from nothing has to be told the document's language.
-    const c = deferInlineNote(text, pos, grouping());
-    if (!c) return false;
-    apply(view, c.text, c.caret);
-    setStatus(t("deferMoved"), "ok");
-    return true;
-  }
-  const c = insertDeferred(text, pos, null, lang, grouping());
-  apply(view, c.text, c.caret);
-  setStatus(t("deferStarted"), "ok");
+  const end = beginEdit();
+  voidAction("general", async () => {
+    try {
+      const answer = await noteFlow(text, "defer", { pos, lang, grouped: grouping() });
+      const c = answer.edit as ({ text: string; caret?: number; moved?: boolean } | null) | undefined;
+      if (!c || docTextOf(view.state.doc) !== text) return;
+      apply(view, c.text, c.caret ?? 0);
+      setStatus(t(c.moved ? "deferMoved" : "deferStarted"), "ok");
+    } finally {
+      end();
+    }
+  });
   return true;
 }
 
 /** Bring the deferred note under the caret back inline. */
 export function recallHere(view: EditorView): boolean {
   const text = docTextOf(view.state.doc);
-  const c = inlineDeferredNote(text, view.state.selection.main.head);
-  if (!c) {
-    setStatus(t("deferCannotRecall"), "warn");
-    return false;
-  }
-  apply(view, c.text, c.caret);
-  setStatus(t("deferRecalled"), "ok");
+  const pos = view.state.selection.main.head;
+  const end = beginEdit();
+  voidAction("general", async () => {
+    try {
+      const answer = await noteFlow(text, "inline", { pos });
+      const c = answer.edit;
+      if (docTextOf(view.state.doc) !== text) return;
+      if (!c) {
+        setStatus(t("deferCannotRecall"), "warn");
+        return;
+      }
+      apply(view, c.text, c.caret ?? pos);
+      setStatus(t("deferRecalled"), "ok");
+    } finally {
+      end();
+    }
+  });
   return true;
 }
 
 /** Send every inline note in the document to the end. */
 export function deferAll(view: EditorView): boolean {
-  const { text, moved } = deferAllInlineNotes(docTextOf(view.state.doc), grouping());
-  if (!moved) {
-    setStatus(t("deferNothingToMove"), "");
-    return false;
-  }
-  apply(view, text, view.state.selection.main.head);
-  setStatus(tf("deferMovedCount", moved), "ok");
+  const text = docTextOf(view.state.doc);
+  const end = beginEdit();
+  voidAction("general", async () => {
+    try {
+      const answer = await noteFlow(text, "defer-all", { grouped: grouping() });
+      const c = answer.edit as ({ text: string; moved?: number } | null) | undefined;
+      if (docTextOf(view.state.doc) !== text) return;
+      if (!c || !c.moved) {
+        setStatus(t("deferNothingToMove"), "");
+        return;
+      }
+      apply(view, c.text, view.state.selection.main.head);
+      setStatus(tf("deferMovedCount", c.moved), "ok");
+    } finally {
+      end();
+    }
+  });
   return true;
 }
 
-/**
- * Bring every deferred note back into its sentence.
- *
- * The other direction, and the one that was missing: *where the bodies live* is
- * only changeable after the fact if it is changeable both ways. A note whose
- * name carries two markers, or whose prose has not been written, is left where
- * it is and the count says so — a partly-deferred document is a legal one.
- */
+/** Bring every deferred note back into its sentence. */
 export function inlineAll(view: EditorView): boolean {
-  const { text, moved } = inlineAllDeferredNotes(docTextOf(view.state.doc));
-  if (!moved) {
-    setStatus(t("deferNothingToRecall"), "");
-    return false;
-  }
-  apply(view, text, view.state.selection.main.head);
-  setStatus(tf("deferRecalledCount", moved), "ok");
+  const text = docTextOf(view.state.doc);
+  const end = beginEdit();
+  voidAction("general", async () => {
+    try {
+      const answer = await noteFlow(text, "inline", { all: true });
+      const c = answer.edit as ({ text: string; moved?: number } | null) | undefined;
+      if (docTextOf(view.state.doc) !== text) return;
+      if (!c || !c.moved) {
+        setStatus(t("deferNothingToRecall"), "");
+        return;
+      }
+      apply(view, c.text, view.state.selection.main.head);
+      setStatus(tf("deferRecalledCount", c.moved), "ok");
+    } finally {
+      end();
+    }
+  });
   return true;
 }
 
@@ -262,8 +280,11 @@ const deferredLinter = scanLinter((text, spans) =>
               {
                 name: t("deferWriteBodyAction"),
                 apply: (v: EditorView) => {
-                  const c = createBody(docTextOf(v.state.doc), p.name, grouping());
-                  apply(v, c.text, c.caret);
+                  const doc = docTextOf(v.state.doc);
+                  void noteFlow(doc, "create-body", { name: p.name, grouped: grouping() }).then((answer) => {
+                    const c = answer.edit;
+                    if (c && docTextOf(v.state.doc) === doc) apply(v, c.text, c.caret ?? 0);
+                  });
                 },
               },
             ]

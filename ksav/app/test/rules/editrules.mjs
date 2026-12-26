@@ -504,6 +504,33 @@ async function main() {
     same("insertedit · plan · alignment is a rewrite of the paragraph", [align.result?.kind, align.result?.text], ["rewrite", "#center_[B\"H]"]);
   }
 
+  // ---- styles: what a style class means, and which one a caret is in (#442) --
+
+  {
+    const doc = '#let שאלה(תוכן) = עיצוב(תוכן, גודל: 1.15em, משקל: "bold")\n#שאלה[מה הדין] אחר';
+    const customs = await ask("/styles", { text: doc, op: "customs" });
+    const found = customs.styles ?? [];
+    same("styles · customs · the definition inside a #let is found", found.map((s) => s.name), ["שאלה"]);
+    same("styles · customs · its knobs are read", Object.keys(found[0]?.args ?? {}), ["גודל", "משקל"]);
+    same("styles · customs · values keep their source form", found[0]?.args?.משקל, '"bold"');
+    same(
+      "styles · customs · the range is the definition and nothing after it",
+      doc.slice(found[0]?.from, found[0]?.to),
+      '#let שאלה(תוכן) = עיצוב(תוכן, גודל: 1.15em, משקל: "bold")',
+    );
+    const other = '#let דגש(x) = text(fill: red, strong(x))\n#let שאלה(תוכן) = עיצוב(תוכן, גודל: 2em)';
+    same("styles · customs · a #let of any other shape is left alone", (await ask("/styles", { text: other })).styles?.map((s) => s.name), ["שאלה"]);
+    const inside = doc.indexOf("הדין");
+    same("styles · at · the caret inside styled text is in that style", (await ask("/styles", { text: doc, op: "at", pos: inside })).style?.name, "שאלה");
+    same("styles · at · outside it none", (await ask("/styles", { text: doc, op: "at", pos: doc.indexOf("אחר") })).style, null);
+    same("styles · at · the definition itself is not the style", (await ask("/styles", { text: doc, op: "at", pos: 5 })).style, null);
+    same("styles · name-error · a name is required", (await ask("/styles", { text: doc, op: "name-error", name: "", taken: [] })).error, "styleNameEmpty");
+    same("styles · name-error · an identifier is required", (await ask("/styles", { text: doc, op: "name-error", name: "two words", taken: [] })).error, "styleNameBad");
+    same("styles · name-error · a keyword cannot be bound", (await ask("/styles", { text: doc, op: "name-error", name: "let", taken: [] })).error, "styleNameReserved");
+    same("styles · name-error · a keyword inside a name is fine", (await ask("/styles", { text: doc, op: "name-error", name: "letter", taken: [] })).error, null);
+    same("styles · name-error · a registry name is taken", (await ask("/styles", { text: doc, op: "name-error", name: "הערה", taken: ["הערה"] })).error, "styleNameTaken");
+  }
+
   process.exit(judge("editrules", results, { complete: !FILTER }) ? 1 : 0);
 }
 

@@ -41,8 +41,6 @@ export const EXPECTED = [
   // still makes, and it goes green only when the service is built (#442), the
   // client's copy is deleted (#443), or the editing rule moves into the engine
   // (#444). The count is the distance; the target is zero.
-  { id: "owners · which note the caret is inside · the view does not answer it too", issue: 442, why: "narrowing.ts:146 notesSpan" },
-  { id: "owners · where a note goes when it is hung, moved or split, and what deleting one takes with it · the view does not answer it too", issue: 444, why: "deferred.ts (defer and inline, which rewrite a marker and its body)" },
   // ---- incremental.mjs (#445 is fixed) ----
   //
   // Work, not time: the typing path re-derives the document instead of being told
@@ -82,8 +80,6 @@ export const EXPECTED = [
   // The seven model modules that no question named now have questions (#446);
   // the client's answers are the debt of #442 and #444, one row each.
   ...[
-    ["what a style class means, and which paragraph style a line has", 442, "styles.ts (style classes and paragraph styles)", "styles"],
-    ["what a command is called, in both languages", 443, "actionsurface.ts (a second command vocabulary beside /commands)", "commands"],
   ].flatMap(([question, issue, view, engine]) => [
     ...(engine === null
       ? [{ id: `owners · ${question} · the core answers it`, issue, why: `no service answers this; the view does (${view})` }]

@@ -257,6 +257,28 @@ try {
     },
     [VIEW.toString(), body.id],
   );
+  /**
+   * The strip as it stands once the engine has answered for this caret.
+   *
+   * What the strip offers is asked of the engine (`structure at`/`near`), so the
+   * strip the writer ends up with arrives a round trip after the caret does. A
+   * fixed wait read whatever was on screen in between — on a loaded runner that
+   * was the strip belonging to the caret's *previous* place (2026-12-25). Two
+   * equal readings in a row is a settle, as it is for the fade below; the loop
+   * is bounded, so a strip that never settles says so and is judged as it is.
+   */
+  const barSettled = async (id, limit = 12) => {
+    const read = () =>
+      page.evaluate((id) => (document.getElementById("context-bar")?.innerText ?? "").replace(/\s+/g, " ").trim(), id);
+    let last = await read();
+    for (let i = 0; i < limit; i++) {
+      await page.waitForTimeout(100);
+      const now = await read();
+      if (now === last) return now;
+      last = now;
+    }
+    return `${last} (did not settle)`;
+  };
   // where the text stood before the caret went anywhere
   const walk = [
     await page.evaluate((id) => ({ where: "start", top: Math.round(document.querySelector(`[data-pane="${id}"] .cm-content`).getBoundingClientRect().top), bar: "" }), body.id),
@@ -273,16 +295,8 @@ try {
     );
     void seen;
     await page.waitForTimeout(350);
-    walk.push(
-      await page.evaluate(
-        ([where, id]) => ({
-          where,
-          top: Math.round(document.querySelector(`[data-pane="${id}"] .cm-content`).getBoundingClientRect().top),
-          bar: (document.getElementById("context-bar")?.innerText ?? "").replace(/\s+/g, " ").trim(),
-        }),
-        [where, body.id],
-      ),
-    );
+    const top = await page.evaluate((id) => Math.round(document.querySelector(`[data-pane="${id}"] .cm-content`).getBoundingClientRect().top), body.id);
+    walk.push({ where, top, bar: await barSettled(body.id) });
   }
   const tops = [...new Set(walk.map((w) => w.top))];
   record("the text does not move as the caret moves (#345)", tops.length === 1, walk.map((w) => `${w.where}@${w.top}`).join(" "));

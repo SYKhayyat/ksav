@@ -223,7 +223,7 @@ export async function gist(text: string, limit = GIST): Promise<string> {
 }
 
 /** The same cut of words already flattened — no engine ask, for a caller that has them. */
-export function gistOf(flat: string, limit = GIST): string {
+function gistOf(flat: string, limit = GIST): string {
   let letters = 0;
   let end = -1;
   let over = false;

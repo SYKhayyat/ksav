@@ -3302,7 +3302,7 @@
     "id",
     "lang"
   ],
-  "markup_escapes": "#[]\\$*_<>@",
+  "markup_escapes": "#[]\\$*_<>@`",
   "papers": [
     {
       "name": "a4",

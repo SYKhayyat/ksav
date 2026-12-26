@@ -46,6 +46,9 @@ export async function run() {
   check("a hash is escaped so it starts no command", typstContent("C# and #tag"), "C\\# and \\#tag");
   check("a dollar is escaped so it opens no maths", typstContent("$5 or $10"), "\\$5 or \\$10");
   check("a backslash is doubled in content too", typstContent("a\\b"), "a\\\\b");
+  // An unpaired backtick opens raw text that never closes, and Typst stops the
+  // whole compile with `unclosed raw text` (#519).
+  check("an unpaired backtick is escaped", typstContent("ראה ` כאן"), "ראה \\` כאן");
 
   {
     // The five this side used to be missing, and the reason it mattered:
@@ -64,7 +67,7 @@ export async function run() {
     // `engine/src/escape.rs` through `facts.gen.json`, which is what stops the
     // two doors drifting again — a fence over a list one side owns would be a
     // fence over one side's opinion.
-    ok("the list arrives from the engine", MARKUP_ESCAPES.length === 10);
+    ok("the list arrives from the engine", MARKUP_ESCAPES.length === 11);
     const missed = [...MARKUP_ESCAPES].filter((c) => typstContent(c) !== "\\" + c);
     check("every character the engine names is escaped", missed, []);
   }

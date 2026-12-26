@@ -1371,6 +1371,44 @@ fn a_table_is_a_longtable_and_a_tabulate_in_the_tex_writers() {
     );
 }
 
+/// A table cell holding a second paragraph or a list cannot sit in an `l`
+/// column: LaTeX is in LR mode there and stops on the blank line or on the
+/// block environment (#502).
+#[test]
+fn a_table_cell_that_holds_blocks_gets_a_paragraph_column() {
+    let plain = "#טבלה(עמודות: 2, כותרת_תא[שם], תא[ערך], תא[שורה], תא[שנייה])";
+    let doc = Document::read(plain, &DocConfig::default(), &Assets::default());
+    let out = latex::emit(&doc);
+    assert!(
+        out.contains("\\begin{longtable}{ll}"),
+        "a table of plain cells keeps its `l` columns:\n{out}"
+    );
+
+    let two_paragraphs = "#טבלה(עמודות: 2, תא[פסקה א\n\nפסקה ב], תא[ערך])";
+    let doc = Document::read(two_paragraphs, &DocConfig::default(), &Assets::default());
+    let out = latex::emit(&doc);
+    assert!(
+        out.contains("\\begin{longtable}{p{"),
+        "a cell with two paragraphs needs paragraph columns:\n{out}"
+    );
+    assert!(
+        !out.contains("\\begin{longtable}{l"),
+        "no bare `l` column next to a block cell:\n{out}"
+    );
+
+    let list = "#טבלה(עמודות: 2, תא[#רשימה(פריט[א], פריט[ב])], תא[ערך])";
+    let doc = Document::read(list, &DocConfig::default(), &Assets::default());
+    let out = latex::emit(&doc);
+    assert!(
+        out.contains("\\begin{longtable}{p{"),
+        "a list in a cell needs paragraph columns:\n{out}"
+    );
+    assert!(
+        out.contains("itemize"),
+        "the list itself is still written:\n{out}"
+    );
+}
+
 /// #331: an anchor is one identifier under both TeX writers, including every
 /// character each dialect reads specially.
 #[test]

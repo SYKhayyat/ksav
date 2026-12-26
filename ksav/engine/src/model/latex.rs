@@ -57,7 +57,7 @@ use super::capability::{self, support, Feature, Support};
 use super::channels::{family_name_ok, head, title, Channels, Head};
 use super::heading::{self, Headings};
 use super::paint::{self, Forms};
-use super::tex::{plain_name, tex, Out, Tex};
+use super::tex::{piece, plain_name, tex, Out, Tex};
 use super::{
     parallel, Args, Block, BlockKind, Call, Colour, Command, Document, Engine, Flow, Gap, Heading,
     Index, Inline, ListEntry, ListKind, Mark, Measure, Note, Opt, Parallel, ParallelLayout,
@@ -839,11 +839,23 @@ impl Writer<'_> {
     /// A table as LaTeX's `tabular`, one column per model column. A header
     /// cell is bold; a span is `\multicolumn`. The cell's own flow is written
     /// into the cell and trimmed so its paragraph gaps do not become blank
-    /// lines inside the tabular.
+    /// lines inside the tabular — unless the table has a cell that needs those
+    /// paragraph breaks, in which case the columns are `p{…}` and the cell is
+    /// allowed to be a paragraph (#502).
     fn table(&mut self, table: &Table) {
+        // An `l` column is LR mode: a blank line inside the cell, or a
+        // `\begin{itemize}` in it, is a LaTeX error. A cell holding a second
+        // paragraph or a block list is not a corner case — it is a table cell
+        // written the way every other paragraph in the document is — so those
+        // tables get paragraph columns sized across the text width instead.
+        let blocky = table.rows.iter().flatten().any(|c| cell_is_blocky(&c.body));
         let mut columns = Tex::new();
         for _ in 0..table.columns {
-            columns.lit("l");
+            if blocky {
+                columns.push(&paragraph_column(table.columns, 1));
+            } else {
+                columns.lit("l");
+            }
         }
         self.put(&tex!["\\par\\begin{longtable}{", &columns, "}\n"]);
         for row in &table.rows {
@@ -852,7 +864,12 @@ impl Writer<'_> {
                     self.lit(" & ");
                 }
                 if cell.span > 1 {
-                    self.put(&tex!["\\multicolumn{", cell.span, "}{l}{"]);
+                    let spec = if blocky {
+                        paragraph_column(table.columns, cell.span)
+                    } else {
+                        tex!["l"]
+                    };
+                    self.put(&tex!["\\multicolumn{", cell.span, "}{", &spec, "}{"]);
                 }
                 if cell.header {
                     self.lit("\\textbf{");
@@ -1137,6 +1154,40 @@ impl Writer<'_> {
             self.hoisted[slot] = tex!["\\footnote", series, "text{", &body.trimmed(), "}"];
         }
     }
+}
+
+/// Whether a table cell holds anything an `l` column cannot hold (#502).
+///
+/// LR-mode cells accept one run of text. A cell with a second paragraph would
+/// put a blank line in the column, and a list or a nested table puts a block
+/// environment there; LaTeX stops on both. A single paragraph — however long —
+/// is still just text.
+fn cell_is_blocky(flow: &Flow) -> bool {
+    flow.blocks.len() > 1
+        || matches!(flow.blocks.first(), Some(b) if !matches!(b.kind, BlockKind::Paragraph(_)))
+}
+
+/// A `p{…}` column, `span` columns wide, sharing the text width equally.
+///
+/// The width subtracts the `2\tabcolsep` between columns so the table stays
+/// inside the margins the page geometry set.
+fn paragraph_column(columns: usize, span: usize) -> Tex {
+    let columns = columns.max(1);
+    let span = span.max(1);
+    // The writer's own macro text and the two counts, in the order the
+    // arithmetic reads: share = (\linewidth - 2\tabcolsep*(n-1))/n, times the
+    // span, plus the `2\tabcolsep` between the columns it spans.
+    let mut t = Tex::new();
+    t.lit("p{\\dimexpr(\\linewidth-2\\tabcolsep*");
+    piece(&mut t, columns - 1);
+    t.lit(")/");
+    piece(&mut t, columns);
+    t.lit("*");
+    piece(&mut t, span);
+    t.lit("+2\\tabcolsep*");
+    piece(&mut t, span - 1);
+    t.lit("\\relax}");
+    t
 }
 
 /// Whether a paragraph is only settings that print nothing.

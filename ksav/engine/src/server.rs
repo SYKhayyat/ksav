@@ -381,6 +381,24 @@ fn handle(mut request: tiny_http::Request, addr_str: &str) {
             return;
         }
         let cors = cors_header(&request, addr_str);
+        // A declared body longer than the ceiling is refused here, before a
+        // byte is read — and the refusal must not keep this worker. tiny_http's
+        // request reader drains the declared remainder when the request is
+        // dropped, and the drop runs after the answer is written, so a client
+        // that declared a hundred megabytes and sent nothing held the worker in
+        // that drain (#518). The answer still goes out on a thread of its own,
+        // and the pool worker goes back for the next request.
+        if matches!(svc.method, services::Method::Post) {
+            let declared = request.body_length().unwrap_or(0) as u64;
+            let max = max_body_bytes();
+            if declared > max {
+                let json = error_json(&format!("request body over {max} bytes"));
+                std::thread::spawn(move || {
+                    let _ = request.respond(with_cors(json_response(json), cors));
+                });
+                return;
+            }
+        }
         // A JSON endpoint that reads a body: check the size before doing any
         // work. A GET service is handed nothing, which is what it expects.
         let json = match svc.method {

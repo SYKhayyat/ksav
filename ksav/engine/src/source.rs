@@ -36,7 +36,19 @@
 
 use girsa_source::{PacketError, SourcePacket};
 
-pub use girsa_ksav::{to_ksav, CitationPlacement};
+pub use girsa_ksav::CitationPlacement;
+
+/// A packet as Ksav markup, with the one character the pinned `girsa-ksav`
+/// revision does not escape put right (#519).
+///
+/// The crate's own `escape` writes the markup it knows; its list in the
+/// revision pinned in `Cargo.toml` has no backtick, so a quoted passage with
+/// one unpaired backtick arrives raw and Typst fails the compile with
+/// `unclosed raw text`.
+#[must_use]
+pub fn to_ksav(packet: &SourcePacket, placement: CitationPlacement) -> String {
+    crate::escape::backticks(&girsa_ksav::to_ksav(packet, placement))
+}
 
 /// Read a packet off the wire and render it.
 ///

@@ -25,8 +25,10 @@ import {
 // run (every action over every caret of 28 documents, `enabled` against `run`,
 // and the caret left inside the body it was in) were sweeps over *those rules*,
 // so they live where the rules can be asked — `test/rules/editrules.mjs`, over
-// the loopback — and they are smaller there because a real engine answers each
-// question instead of a copy of it in TypeScript.
+// the loopback, in its `sweep` section: every action of the registry asked at
+// every caret of the corpus, `can` against the operation it declares and the
+// caret it leaves, because a real engine answers each question instead of a
+// copy of the rules in TypeScript.
 //
 // What is asserted here is the registry itself: that every id is unique, has a
 // label and a glyph and is namespaced by its structure; that the view asks the

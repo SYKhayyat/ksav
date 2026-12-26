@@ -3,6 +3,22 @@
 //   node test/mutants.mjs          # every mutant, in order
 //   node test/mutants.mjs grammar  # the ones whose fence id matches
 //   node test/mutants.mjs grammar --apart  # the same, in a copy of the repo
+//   node test/mutants.mjs --list   # the ids this run would apply, and nothing else
+//   KSAV_MUTANTS_SHARD=2/4 node test/mutants.mjs  # every fourth one, for a CI matrix
+//
+// # One rebuild per mutant, not two
+//
+// A mutant that changes the built application (`rebuild: "build:wasm"` or
+// `"build:engine"`) used to rebuild after itself as well: the restore put the
+// source back, the bundle built into `dist/` no longer matched it, and every
+// browser fence refuses a stale build. So each such mutant paid for the same
+// build twice, and the engine ones paid it on a cold Typst target — the mutation
+// run was 32 of the editor job's 37 minutes, almost all of it relinking.
+//
+// The build that is already there is what gets put back instead: it is moved
+// aside before the mutant's own build and moved back after the source is
+// restored. Same bytes, same timestamps — a rename, not a copy, so a 3 MB bundle
+// costs nothing to keep.
 //
 // `--apart` copies the repository (rsync, without .git, node_modules or the
 // engine's target) to $TMPDIR/ksav-mutants and runs there, so a check can run in
@@ -1039,6 +1055,42 @@ const MUTANTS = [
   },
 ];
 
+/**
+ * What a `rebuild:` recipe builds, and where the copy of the standing build is
+ * kept while a mutant has replaced it.
+ *
+ * `dist/` for the bundle (`vite build` empties and rewrites it), and the release
+ * binary for the engine — under `CARGO_TARGET_DIR` when the machine sets one,
+ * which is how a shared target directory is spelled.
+ */
+function builtBy(recipe) {
+  if (recipe === "build:wasm") {
+    return { artifact: path.join(APP, "dist"), keep: path.join(APP, ".mutant-dist-keep") };
+  }
+  if (recipe === "build:engine") {
+    const target = (process.env.CARGO_TARGET_DIR ?? "").trim() || path.join(APP, "..", "engine", "target");
+    const binary = path.join(target, "release", process.platform === "win32" ? "ksav.exe" : "ksav");
+    return { artifact: binary, keep: `${binary}.mutant-keep` };
+  }
+  return null;
+}
+
+/** Move the standing build aside so a mutant's own build does not destroy it. */
+function keepBuilt(mutant) {
+  const where = builtBy(mutant.rebuild);
+  if (!where) return null;
+  rmSync(where.keep, { recursive: true, force: true });
+  if (existsSync(where.artifact)) renameSync(where.artifact, where.keep);
+  return where;
+}
+
+/** Put the build that was standing back, in place of whatever the mutant built. */
+function putBuiltBack(where) {
+  if (!where) return;
+  rmSync(where.artifact, { recursive: true, force: true });
+  if (existsSync(where.keep)) renameSync(where.keep, where.artifact);
+}
+
 /** `git status --porcelain` for one path: empty means clean. */
 /**
  * Why this mutant can no longer be applied to the code as it is, or `""`.
@@ -1088,6 +1140,8 @@ function dirty(rel) {
 function apply(mutant) {
   const saved = [];
   const added = [];
+  /** The standing build a `rebuild:` mutant moved aside, and must put back. */
+  let kept = null;
   try {
     for (const step of mutant.steps) {
       const file = step.add ?? step.replace ?? step.move ?? step.dropLine;
@@ -1125,12 +1179,14 @@ function apply(mutant) {
     // A fence that measures the **built** application needs the mutation built
     // into it. Without this the browser files skip on a stale `dist/` and the
     // mutant reads as a survivor — a green tick over nothing, which is the fault
-    // this runner exists to find.
+    // this runner exists to find. What stood before is moved aside first, and
+    // put back in the `finally` below instead of being built a second time.
     if (mutant.rebuild) {
       // The heavy lock (`rules/budget.mjs`): a rebuild beside a browser run is what
       // turned five corpus documents red on 2026-12-15, every one green alone.
       const unlockBuild = takeHeavySync({ what: `rebuilding for ${mutant.id}` });
       try {
+        kept = keepBuilt(mutant);
         execFileSync("npm", ["run", mutant.rebuild], { cwd: APP, encoding: "utf8", stdio: "pipe" });
       } catch (e) {
         return { red: false, output: `${e.stdout ?? ""}${e.stderr ?? ""}`, why: `rebuilding ${mutant.rebuild} failed` };
@@ -1160,16 +1216,15 @@ function apply(mutant) {
       writeFileSync(abs, before);
       utimesSync(abs, stat.atime, stat.mtime);
     }
-    // Restoring the source makes it newer than the bundle the mutant built into
-    // it, and every browser fence refuses to measure a stale build — so a run
-    // that rebuilt once and stopped would leave eleven files throwing
-    // "refusing to measure a stale build" for the next person. Build back.
+    // Restoring the source leaves the bundle the mutant built into `dist/`
+    // disagreeing with it, and every browser fence refuses to measure a stale
+    // build — so the build that was standing before the mutant goes back rather
+    // than being rebuilt: the same bytes and the same timestamps a rebuild would
+    // have reproduced, for the price of a rename.
     if (mutant.rebuild) {
-      const unlockBuild = takeHeavySync({ what: `rebuilding after ${mutant.id}` });
+      const unlockBuild = takeHeavySync({ what: `putting back the build ${mutant.id} replaced` });
       try {
-        execFileSync("npm", ["run", mutant.rebuild], { cwd: APP, encoding: "utf8", stdio: "pipe" });
-      } catch {
-        console.log(`  (the rebuild after restoring ${mutant.id} failed — rebuild before trusting a browser fence)`);
+        putBuiltBack(kept);
       } finally {
         unlockBuild();
       }
@@ -1216,8 +1271,39 @@ function namesFence(output, mutant) {
   return pattern.test(output);
 }
 
-const only = process.argv.slice(2).find((a) => a !== "--apart");
-const chosen = only ? MUTANTS.filter((m) => m.id.includes(only) || m.fence.includes(only)) : MUTANTS;
+const only = process.argv.slice(2).find((a) => a !== "--apart" && !a.startsWith("-"));
+const picked = only ? MUTANTS.filter((m) => m.id.includes(only) || m.fence.includes(only)) : MUTANTS;
+
+/**
+ * The slice of the population this process applies: `KSAV_MUTANTS_SHARD=i/n`.
+ *
+ * CI runs the mutation check as a matrix, because one process applying all of
+ * them is half an hour of a job that has other checks to run. Every `n`th one
+ * goes to each leg — round-robin rather than contiguous, because the engine
+ * mutants (each a rebuild) sit together in the list and would otherwise land in
+ * one shard. Every mutant belongs to exactly one shard, so the union over the
+ * legs is the whole population, which is the property a `--shard` cannot drop.
+ */
+function shardOf(all) {
+  const said = (process.env.KSAV_MUTANTS_SHARD ?? "").trim();
+  if (!said) return { mine: all, label: "" };
+  const m = /^(\d+)\/(\d+)$/u.exec(said);
+  const i = m ? Number(m[1]) : NaN;
+  const n = m ? Number(m[2]) : NaN;
+  if (!m || n < 1 || i < 1 || i > n) {
+    console.error(`KSAV_MUTANTS_SHARD reads i/n with 1 <= i <= n (it is ${JSON.stringify(said)})`);
+    process.exit(2);
+  }
+  return { mine: all.filter((_, k) => k % n === i - 1), label: `shard ${i} of ${n} of ${all.length}` };
+}
+const { mine: chosen, label: shardLabel } = shardOf(picked);
+
+if (process.argv.includes("--list")) {
+  console.log(shardLabel ? `${shardLabel}:` : "all of them:");
+  for (const m of chosen) console.log(`  ${m.id}`);
+  process.exit(0);
+}
+if (shardLabel) console.log(`mutants: ${shardLabel} — ${chosen.length} in this leg`);
 
 let killed = 0;
 const survived = [];
@@ -1277,6 +1363,6 @@ for (const p of leftovers) {
 }
 
 console.log(
-  `\nmutants · ${killed} killed, ${survived.length} survived, ${skipped.length} skipped of ${chosen.length}`,
+  `\nmutants${shardLabel ? ` (${shardLabel})` : ""} · ${killed} killed, ${survived.length} survived, ${skipped.length} skipped of ${chosen.length}`,
 );
 process.exitCode = survived.length ? 1 : 0;

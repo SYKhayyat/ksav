@@ -52,9 +52,12 @@ import {
   missingNeed,
   needLabel,
   providedByBuild,
+  required,
   select,
   summarise,
   verdict,
+  without,
+  withoutFlag,
 } from "../../tools/gate.mjs";
 import { ROOT, livingPages, says } from "./docfacts.mjs";
 
@@ -402,6 +405,49 @@ export async function run() {
       ok(`every check in ${cwd} names the same tree`, trees.size === 1);
     }
     ok("every name selects something", NAMES.every((n) => select([n]).length > 0));
+
+    // ------------------------------------------- one check, by its own id
+    //
+    // CI fans the browser rules out over a matrix and each leg runs one rule.
+    // Selecting by group would run all of them on every leg — the same checks
+    // six times over, which is the cost this arrangement exists to remove.
+    // So an id is a name: it selects that check and nothing else.
+    for (const c of CHECKS) {
+      const one = select([c.id]);
+      ok(`${c.id} selects itself and nothing else`, one.length === 1 && one[0] === c, one.map((x) => x.id).join(", "));
+    }
+    // `required` follows the same names: a matrix leg that names one rule and
+    // passes `--require` is a requiring run of that rule, or a browser leg that
+    // could not open its browser would report "not measured" and exit 0.
+    const needing = CHECKS.filter((c) => c.needs);
+    ok("there are checks with a need to ask about", needing.length > 0);
+    ok(
+      "a check's own id is a name that requires it",
+      needing.every((c) => required(c, [c.id])) && needing.every((c) => !required(c, ["not-a-check"])),
+    );
+    ok("naming nothing still requires everything", CHECKS.every((c) => required(c, [])));
+
+    // ------------------------------------------- `--without=`, and its typos
+    //
+    // The editor job runs the whole editor group except the mutation run, which
+    // has a job (and a matrix) of its own. `--without=` is how it says so, and a
+    // name it does not know is an error rather than a quiet no-op: a typo that
+    // silently left the long check in would be a red about the job's own length.
+    const all = select(["editor"]);
+    const mutants = CHECKS.find((c) => c.id === "editor-mutants");
+    ok("the editor group has a mutation check to leave out", !!mutants && all.includes(mutants));
+    const cut = without(all, ["editor-mutants"]);
+    ok(
+      "--without= takes one check out of the selection",
+      cut.unknown.length === 0 && cut.outer.length === 0 && !cut.kept.includes(mutants) && cut.kept.length === all.length - 1,
+      `${cut.kept.map((c) => c.id).join(" ")}`,
+    );
+    ok("…and a name no check has is an error", without(all, ["no-such-check"]).unknown.join() === "no-such-check");
+    ok(
+      "…and so is a check the run never chose",
+      without(select(["fmt"]), ["editor-mutants"]).outer.join() === "editor-mutants",
+    );
+    ok("--without= is read off the command line", withoutFlag(["editor", "--without=a,b", "--require"]).length === 2);
   }
 
   // ------------------------------------ a partial run says what it did not run
@@ -802,15 +848,27 @@ export async function run() {
   const workflow = readFileSync(workflowPath, "utf8");
   const wLines = codeLines(workflow);
 
+  // Every name a matrix key can take, read off the workflow's own `include:`
+  // rows: `            checks: browser-showing browser-covered`.
+  const matrixValues = (text, key) =>
+    text
+      .split(/\r?\n/)
+      .flatMap((line) => {
+        const m = new RegExp(`^ {12}${key}:\\s*(.+?)\\s*$`, "u").exec(line);
+        return m ? m[1].split(/\s+/).filter(Boolean) : [];
+      });
+
   // Every group named on a runner invocation in the workflow. An invocation
   // with no group runs everything, so it covers all of them.
   const invoked = new Set();
   let invocations = 0;
   const unrequired = [];
   const excused = [];
-  // Groups some invocation names with `--require`: `--require` holds a run only
-  // to the groups it names, so a check with a need is required somewhere only
-  // if its group is named on a requiring line.
+  // Names some invocation gives with `--require`: `--require` holds a run only
+  // to the names it was given — a group, a tree or one check's id — so a check
+  // with a need is required somewhere only if one of its names is on a
+  // requiring line. A check id counts: the browser rules are fanned out over a
+  // matrix by id, and each leg is a requiring run of that one rule.
   const requiredGroups = new Set();
   for (const [, line] of wLines) {
     if (!line.includes(RUNNER)) continue;
@@ -819,7 +877,15 @@ export async function run() {
     // The metal, not the comment beside it: one job says *in words* which check
     // it cannot measure, and its words are not names of groups.
     const bare = after.replace(/#.*$/, "").trim();
-    const named = bare.split(/\s+/).filter((w) => w && !w.startsWith("-"));
+    // A line that names its checks from a matrix (`gate.mjs ${{ matrix.checks }}`)
+    // is asking for whatever the matrix's `checks:` rows hold. Those rows are in
+    // this same file, so the sweep reads them rather than waving the line
+    // through: every name a leg runs is still held to the runner's own list, and
+    // a needing check is still required by a leg that asks for it by id.
+    const named = bare
+      .replace(/\$\{\{\s*matrix\.(\w+)\s*\}\}/gu, (all, key) => matrixValues(workflow, key).join(" ") || all)
+      .split(/\s+/)
+      .filter((w) => w && !w.startsWith("-"));
     if (!named.length) for (const g of NAMES) invoked.add(g);
     for (const w of named) invoked.add(w);
     // A runner cannot answer "is this machine able to build the shell?" honestly
@@ -863,7 +929,13 @@ export async function run() {
   // it, and that one now lets it go.
   check(
     "every check with a need is required by a job that names its group",
-    CHECKS.filter((c) => c.needs && !requiredGroups.has(c.group) && !excused.some(([, n]) => n.includes(c))).map((c) => c.id),
+    CHECKS.filter(
+      (c) =>
+        c.needs &&
+        !requiredGroups.has(c.group) &&
+        !requiredGroups.has(c.id) &&
+        !excused.some(([, n]) => n.includes(c)),
+    ).map((c) => c.id),
     [],
   );
 

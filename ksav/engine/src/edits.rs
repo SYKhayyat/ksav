@@ -2563,10 +2563,18 @@ fn marker_pos(parts: &crate::docmodel::Deferred, name: &str) -> Option<usize> {
     parts.refs.iter().find(|r| r.name == name).map(|r| r.from)
 }
 
+fn kind_of_ref(r: &crate::docmodel::Ref) -> &str {
+    r.kind.as_deref().unwrap_or_else(|| default_kind(r.lang))
+}
+
 /// The body this one belongs after and before, in reading order.
+///
+/// With `grouped`, the block comes first: bodies of one apparatus stay
+/// together, and reading order decides the place within the block.
 fn neighbours<'a>(
     parts: &'a crate::docmodel::Deferred,
     name: Option<&str>,
+    grouped: bool,
 ) -> (
     Option<&'a crate::docmodel::Def>,
     Option<&'a crate::docmodel::Def>,
@@ -2578,14 +2586,41 @@ fn neighbours<'a>(
     let Some(mine) = marker_pos(parts, name) else {
         return (last, None);
     };
+    let mut ranks: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+    if grouped {
+        for r in &parts.refs {
+            let k = kind_of_ref(r);
+            if !ranks.contains_key(k) {
+                let next = ranks.len();
+                ranks.insert(k, next);
+            }
+        }
+    }
+    let rank = |n: &str| -> usize {
+        if !grouped {
+            return 0;
+        }
+        parts
+            .refs
+            .iter()
+            .find(|r| r.name == n)
+            .and_then(|r| ranks.get(kind_of_ref(r)).copied())
+            .unwrap_or(usize::MAX)
+    };
+    let my_rank = rank(name);
     let mut after: Option<&crate::docmodel::Def> = None;
     let mut before: Option<&crate::docmodel::Def> = None;
     for d in &parts.defs {
         if d.name == name {
             continue;
         }
-        let pos = marker_pos(parts, &d.name).unwrap_or(usize::MAX);
-        if pos < mine {
+        let earlier = if !grouped {
+            marker_pos(parts, &d.name).unwrap_or(usize::MAX) < mine
+        } else {
+            let r = rank(&d.name);
+            r < my_rank || (r == my_rank && marker_pos(parts, &d.name).unwrap_or(usize::MAX) < mine)
+        };
+        if earlier {
             after = Some(d);
         } else if before.is_none() {
             before = Some(d);
@@ -2600,8 +2635,9 @@ fn file_new_body(
     entry: &str,
     name: Option<&str>,
     parts: &crate::docmodel::Deferred,
+    grouped: bool,
 ) -> (String, usize, usize) {
-    let (after, before) = neighbours(parts, name);
+    let (after, before) = neighbours(parts, name, grouped);
     if let Some(a) = after {
         let at = a.to;
         return (
@@ -2735,7 +2771,7 @@ fn inline_note_at(text: &str, pos: usize) -> Option<InlineNote> {
     best
 }
 
-fn defer_inline_note(text: &str, pos: usize) -> Option<(String, usize)> {
+fn defer_inline_note(text: &str, pos: usize, grouped: bool) -> Option<(String, usize)> {
     let note = inline_note_at(text, pos)?;
     let parts = crate::docmodel::deferred_of(text);
     let name = next_free_name(&parts);
@@ -2749,17 +2785,28 @@ fn defer_inline_note(text: &str, pos: usize) -> Option<(String, usize)> {
     let marker = reference_text(&name, kind, &note.args, lang, note.hash);
     let with_marker = format!("{}{}{}", &text[..note.from], marker, &text[note.to..]);
     let entry = definition_text(&name, body, lang);
-    let (out, _, _) = file_new_body(&with_marker, &entry, Some(&name), &parts);
+    // The filing is decided over the text with the new marker in it, not the
+    // text before it: the marker is what gives the new body its place.
+    let filing = crate::docmodel::deferred_of(&with_marker);
+    let (out, _, _) = file_new_body(&with_marker, &entry, Some(&name), &filing, grouped);
     Some((out, note.from + marker.len()))
 }
 
-fn insert_deferred(text: &str, pos: usize, lang: &str) -> (String, usize) {
+fn insert_deferred(
+    text: &str,
+    pos: usize,
+    kind: Option<&str>,
+    lang: &str,
+    grouped: bool,
+) -> (String, usize) {
     let parts = crate::docmodel::deferred_of(text);
     let name = next_free_name(&parts);
-    let marker = reference_text(&name, None, "", lang, true);
+    let marker = reference_text(&name, kind, "", lang, true);
     let with_marker = format!("{}{}{}", &text[..pos], marker, &text[pos..]);
     let entry = definition_text(&name, "", lang);
-    let (out, at, _) = file_new_body(&with_marker, &entry, Some(&name), &parts);
+    // Re-read the text with its new marker: its reading order places the body.
+    let filing = crate::docmodel::deferred_of(&with_marker);
+    let (out, at, _) = file_new_body(&with_marker, &entry, Some(&name), &filing, grouped);
     (out, at + entry.len() - 1)
 }
 
@@ -2811,10 +2858,11 @@ fn inline_deferred_note(text: &str, pos: usize) -> Option<(String, usize)> {
     } else {
         r.from + call.len() - (def_to - def_from)
     };
-    Some((out, caret.min(out.len())))
+    let caret = caret.min(out.len());
+    Some((out, caret))
 }
 
-fn create_body_for(text: &str, name: &str) -> (String, usize) {
+fn create_body_for(text: &str, name: &str, grouped: bool) -> (String, usize) {
     let parts = crate::docmodel::deferred_of(text);
     let lang = parts
         .refs
@@ -2822,25 +2870,30 @@ fn create_body_for(text: &str, name: &str) -> (String, usize) {
         .find(|r| r.name == name)
         .map_or("he", |r| r.lang);
     let entry = definition_text(name, "", lang);
-    let (out, at, _) = file_new_body(text, &entry, Some(name), &parts);
+    let (out, at, _) = file_new_body(text, &entry, Some(name), &parts, grouped);
     (out, at + entry.len() - 1)
 }
 
-fn defer_all_inline(text: &str) -> (String, usize) {
+fn defer_all_inline(text: &str, grouped: bool) -> (String, usize) {
     let mut out = text.to_string();
     let mut moved = 0usize;
     loop {
         let rows = crate::noteindex::Doc::new(&out, Rules::app()).notes();
         let mut chosen: Option<usize> = None;
         for n in &rows {
-            if !n.has_body {
+            // Only inline notes are swept: a deferred marker has its prose
+            // elsewhere already, and re-deferring it would rewrite nothing.
+            if !n.has_body || n.deferred.is_some() {
                 continue;
             }
+            // A note written inside another note's prose — an inline body or a
+            // deferred definition — travels with that note; it is not hoisted
+            // and swept separately.
             let inside_other = rows.iter().any(|o| {
                 o.has_body
                     && !(o.from == n.from && o.to == n.to)
-                    && o.from <= n.from
-                    && o.to >= n.to
+                    && o.body_from <= n.from
+                    && n.to <= o.body_to
             });
             if inside_other {
                 continue;
@@ -2850,7 +2903,7 @@ fn defer_all_inline(text: &str) -> (String, usize) {
             }
         }
         let Some(at) = chosen else { break };
-        let Some((next, _)) = defer_inline_note(&out, at + 1) else {
+        let Some((next, _)) = defer_inline_note(&out, at + 1, grouped) else {
             break;
         };
         out = next;
@@ -3092,12 +3145,14 @@ pub fn noteflow_request(input: &str) -> Reply {
                 }
             }
             "defer" => {
+                let grouped = v.get("grouped").and_then(Value::as_bool).unwrap_or(false);
                 let moved = inline_note_at(text, pos).is_some();
                 let made = if moved {
-                    defer_inline_note(text, pos)
+                    defer_inline_note(text, pos, grouped)
                 } else {
                     let lang = v.get("lang").and_then(Value::as_str).unwrap_or("he");
-                    Some(insert_deferred(text, pos, lang))
+                    let kind = v.get("kind").and_then(Value::as_str);
+                    Some(insert_deferred(text, pos, kind, lang, grouped))
                 };
                 Reply::ok(match made {
                     Some((out, caret)) => {
@@ -3126,14 +3181,16 @@ pub fn noteflow_request(input: &str) -> Reply {
                 })
             }
             "defer-all" => {
-                let (out, moved) = defer_all_inline(text);
+                let grouped = v.get("grouped").and_then(Value::as_bool).unwrap_or(false);
+                let (out, moved) = defer_all_inline(text, grouped);
                 Reply::ok(
                     json!({ "edit": if moved == 0 { Value::Null } else { json!({ "text": out, "moved": moved }) } }),
                 )
             }
             "create-body" => {
                 let name = v.get("name").and_then(Value::as_str).unwrap_or("");
-                let (out, caret) = create_body_for(text, name);
+                let grouped = v.get("grouped").and_then(Value::as_bool).unwrap_or(false);
+                let (out, caret) = create_body_for(text, name, grouped);
                 Reply::ok(json!({ "edit": { "text": out, "caret": u16(&out, caret) } }))
             }
             other => Reply::fail(format!("noteflow: unknown operation {other}")),
@@ -5590,5 +5647,258 @@ mod tests {
             &json!({"text": text, "op": "remove", "from": from, "to": to}).to_string(),
         ));
         assert_eq!(remove["edit"]["text"], "לפני  אחרי.", "{remove}");
+    }
+
+    fn noteflow(text: &str, body: Value) -> Value {
+        let mut req = json!({"text": text});
+        if let (Some(dst), Some(src)) = (req.as_object_mut(), body.as_object()) {
+            for (k, v) in src {
+                dst.insert(k.clone(), v.clone());
+            }
+        }
+        value(noteflow_request(&req.to_string()))
+    }
+
+    #[test]
+    fn noteflow_defers_pairs_and_recalls_them_without_losing_a_word() {
+        // The plain inline note is exiled to a named marker and a body at the
+        // foot, and brought back inline as the same document.
+        let inline = "ראש#הערה[הביאור] סוף.\n";
+        let pos = u16p(inline, inline.find("הביאור").unwrap());
+        let out = noteflow(inline, json!({"op": "defer", "pos": pos}));
+        assert_eq!(out["edit"]["moved"], true, "{out}");
+        let deferred = out["edit"]["text"].as_str().unwrap();
+        assert!(deferred.contains(r#"#הערה_בשם("1")"#), "{deferred}");
+        assert!(deferred.contains(r#"#גוף_הערה("1")[הביאור]"#), "{deferred}");
+        let back = noteflow(
+            deferred,
+            json!({"op": "inline", "pos": u16p(deferred, deferred.find("#הערה_בשם").unwrap())}),
+        );
+        assert_eq!(back["edit"]["text"].as_str().unwrap(), inline, "{back}");
+
+        // The layout and its arguments ride along verbatim, in both languages.
+        for doc in [
+            "ראש#מדור_בדרגה(2)[הביאור] סוף.\n",
+            "ראש#הערתסיום(זרם: \"מקורות\")[הביאור] סוף.\n",
+            "ראש#הערה[עיין רש\"י שם] סוף.\n",
+        ] {
+            let at = u16p(doc, doc.find("הביאור").or_else(|| doc.find("רש")).unwrap());
+            let out = noteflow(doc, json!({"op": "defer", "pos": at}));
+            let text = out["edit"]["text"].as_str().unwrap();
+            let back = noteflow(
+                text,
+                json!({"op": "inline", "pos": u16p(text, text.find("#הערה_בשם").unwrap())}),
+            );
+            assert_eq!(back["edit"]["text"].as_str().unwrap(), doc, "{back}");
+        }
+    }
+
+    #[test]
+    fn noteflow_defer_starts_a_note_on_plain_prose_in_both_languages() {
+        let doc = "ראש voalohany.";
+        let out = noteflow(doc, json!({"op": "defer", "pos": 3, "lang": "he"}));
+        assert_eq!(out["edit"]["moved"], false, "{out}");
+        let text = out["edit"]["text"].as_str().unwrap();
+        assert!(text.contains(r#"#הערה_בשם("1")"#), "{text}");
+        assert!(text.contains(r#"#גוף_הערה("1")[]"#), "{text}");
+        let caret = out["edit"]["caret"].as_u64().unwrap() as usize;
+        let utf16: Vec<u16> = text.encode_utf16().collect();
+        let inside = String::from_utf16(&utf16[..caret]).unwrap();
+        assert!(inside.ends_with('['), "{text} at {caret}");
+
+        // The English document gets English commands and the `kind:` argument.
+        let en = "Opening middle.";
+        let out = noteflow(en, json!({"op": "defer", "pos": 8, "lang": "en"}));
+        let text = out["edit"]["text"].as_str().unwrap();
+        assert!(text.contains("#note_named("), "{text}");
+        assert!(text.contains("#note_body("), "{text}");
+        assert!(
+            !text.chars().any(|c| ('\u{0590}'..='\u{05ff}').contains(&c)),
+            "{text}"
+        );
+
+        // A named layout carries on the marker.
+        let out = noteflow(
+            "ראש",
+            json!({"op": "defer", "pos": 3, "kind": "endnote", "lang": "en"}),
+        );
+        assert!(
+            out["edit"]["text"]
+                .as_str()
+                .unwrap()
+                .contains("kind: endnote"),
+            "{out}"
+        );
+    }
+
+    #[test]
+    fn noteflow_create_body_fills_a_dangling_marker_and_neighbours_keep_order() {
+        let doc = r#"פתיחה#הערה_בשם("א") סוף."#;
+        let out = noteflow(doc, json!({"op": "create-body", "name": "א"}));
+        let text = out["edit"]["text"].as_str().unwrap();
+        assert!(text.contains(r#"#גוף_הערה("א")[]"#), "{text}");
+        let caret = out["edit"]["caret"].as_u64().unwrap() as usize;
+        let utf16: Vec<u16> = text.encode_utf16().collect();
+        let at = String::from_utf16(&utf16[..caret + 1]).unwrap();
+        assert!(at.ends_with("[]"), "{text} at {caret}");
+
+        // A note added earlier in the text is filed above the existing body;
+        // one added later goes last.
+        let doc = "סוף המשפט#הערה_בשם(\"1\")\n\n#גוף_הערה(\"1\")[אחרונה]\n";
+        let out = noteflow(doc, json!({"op": "defer", "pos": 3, "lang": "he"}));
+        let text = out["edit"]["text"].as_str().unwrap();
+        assert!(
+            text.find(r#"#גוף_הערה("2")"#).unwrap() < text.find(r#"#גוף_הערה("1")"#).unwrap(),
+            "{text}"
+        );
+        let doc = "ראש#הערה_בשם(\"1\") ואז סוף.\n\n#גוף_הערה(\"1\")[ראשונה]\n";
+        let pos = u16p(doc, doc.find(" סוף").unwrap());
+        let out = noteflow(doc, json!({"op": "defer", "pos": pos, "lang": "he"}));
+        let text = out["edit"]["text"].as_str().unwrap();
+        assert!(
+            text.find(r#"#גוף_הערה("1")"#).unwrap() < text.find(r#"#גוף_הערה("2")"#).unwrap(),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn noteflow_defer_all_moves_each_top_level_note_once_and_keeps_layouts() {
+        let doc = "א#הערה[ראשונה] ב#הערה[שנייה] ג#מדור_א[שלישית] ד.\n";
+        let out = noteflow(doc, json!({"op": "defer-all"}));
+        assert_eq!(out["edit"]["moved"], 3, "{out}");
+        let text = out["edit"]["text"].as_str().unwrap();
+        for expected in [
+            r#"#הערה_בשם("1")"#,
+            r#"#הערה_בשם("2")"#,
+            r#"#הערה_בשם("3", סוג: מדור_א)"#,
+            r#"#גוף_הערה("1")[ראשונה]"#,
+            r#"#גוף_הערה("2")[שנייה]"#,
+            r#"#גוף_הערה("3")[שלישית]"#,
+        ] {
+            assert!(text.contains(expected), "{expected} missing from {text}");
+        }
+        assert!(!text.contains("#הערה[ראשונה]"), "{text}");
+
+        // A note inside a note travels with its parent and is not hoisted.
+        let nested = "א#הערה[חיצונית #הערה[פנימית]] ב.\n";
+        let out = noteflow(nested, json!({"op": "defer-all"}));
+        assert_eq!(out["edit"]["moved"], 1, "{out}");
+        let text = out["edit"]["text"].as_str().unwrap();
+        assert!(text.contains("#הערה[פנימית]"), "{text}");
+        assert!(!text.contains(r#"#הערה_בשם("2")"#), "{text}");
+
+        // A commented-out note is prose and stays where it is.
+        let comment = "// #הערה[מוסתרת]\nא#הערה[אמיתית] ב.\n";
+        let out = noteflow(comment, json!({"op": "defer-all"}));
+        assert_eq!(out["edit"]["moved"], 1, "{out}");
+        assert!(
+            out["edit"]["text"]
+                .as_str()
+                .unwrap()
+                .contains("// #הערה[מוסתרת]"),
+            "{out}"
+        );
+
+        // Nothing inline is no edit.
+        let out = noteflow("סתם טקסט בלי הערות.\n", json!({"op": "defer-all"}));
+        assert_eq!(out["edit"], Value::Null, "{out}");
+    }
+
+    #[test]
+    fn noteflow_defer_all_does_not_reuse_an_existing_name() {
+        let doc = "א#הערה[חדשה] ב#הערה_בשם(\"1\")\n#גוף_הערה(\"1\")[קיימת]\n";
+        let out = noteflow(doc, json!({"op": "defer-all"}));
+        let text = out["edit"]["text"].as_str().unwrap();
+        assert!(text.contains(r#"#גוף_הערה("2")"#), "{text}");
+    }
+
+    #[test]
+    fn noteflow_inline_all_recalls_what_it_can_and_leaves_the_rest() {
+        // A layout comes back as itself.
+        let t = "א#הערה_בשם(\"1\", סוג: הערתסיום)\n\n#גוף_הערה(\"1\")[בסוף]\n";
+        let out = noteflow(t, json!({"op": "inline", "all": true}));
+        assert_eq!(out["edit"]["moved"], 1, "{out}");
+        assert!(
+            out["edit"]["text"]
+                .as_str()
+                .unwrap()
+                .contains("#הערתסיום[בסוף]"),
+            "{out}"
+        );
+
+        // Two markers for one name are left alone; a dangling marker is left.
+        let shared = "א#הערה_בשם(\"1\") ב#הערה_בשם(\"1\")\n\n#גוף_הערה(\"1\")[אחת]\n";
+        let out = noteflow(shared, json!({"op": "inline", "all": true}));
+        assert_eq!(out["edit"]["moved"], 0, "{out}");
+        assert_eq!(out["edit"]["text"].as_str().unwrap(), shared, "{out}");
+
+        let half = "א#הערה_בשם(\"1\") ב#הערה_בשם(\"2\")\n\n#גוף_הערה(\"2\")[שנייה]\n";
+        let out = noteflow(half, json!({"op": "inline", "all": true}));
+        assert_eq!(out["edit"]["moved"], 1, "{out}");
+        let text = out["edit"]["text"].as_str().unwrap();
+        assert!(text.contains(r#"#הערה_בשם("1")"#), "{text}");
+        assert!(text.contains("#הערה[שנייה]"), "{text}");
+
+        // English pairs inline in English.
+        let en = "a#note_named(\"1\")\n\n#note_body(\"1\")[see Rashi]\n";
+        let out = noteflow(en, json!({"op": "inline", "all": true}));
+        assert!(
+            out["edit"]["text"]
+                .as_str()
+                .unwrap()
+                .contains("#fnote[see Rashi]"),
+            "{out}"
+        );
+
+        // Nothing deferred moves nothing.
+        let out = noteflow(
+            "טקסט בלי הערות כלל.\n",
+            json!({"op": "inline", "all": true}),
+        );
+        assert_eq!(out["edit"]["moved"], 0, "{out}");
+    }
+
+    #[test]
+    fn noteflow_single_inline_declines_a_shared_name_or_a_missing_body() {
+        let shared = "א#הערה_בשם(\"1\") ב#הערה_בשם(\"1\")\n#גוף_הערה(\"1\")[הביאור]";
+        let out = noteflow(
+            shared,
+            json!({"op": "inline", "pos": u16p(shared, shared.find("בשם").unwrap())}),
+        );
+        assert_eq!(out["edit"], Value::Null, "{out}");
+        let dangling = "#הערה_בשם(\"1\")";
+        let out = noteflow(dangling, json!({"op": "inline", "pos": 5}));
+        assert_eq!(out["edit"], Value::Null, "{out}");
+    }
+
+    #[test]
+    fn noteflow_code_mode_keeps_a_bare_marker_bare() {
+        let inline = "#רשימה(\n  פריט[ראשון],הערה[הגוף],\n  פריט[שני],\n)\n";
+        let deferred =
+            "#רשימה(\n  פריט[ראשון],הערה_בשם(\"1\"),\n  פריט[שני],\n)\n\n#גוף_הערה(\"1\")[הגוף]\n";
+        let out = noteflow(inline, json!({"op": "defer-all"}));
+        assert_eq!(out["edit"]["text"].as_str().unwrap(), deferred, "{out}");
+        let out = noteflow(deferred, json!({"op": "inline", "all": true}));
+        assert_eq!(out["edit"]["text"].as_str().unwrap(), inline, "{out}");
+        let pos = u16p(inline, inline.find("הגוף").unwrap());
+        let out = noteflow(inline, json!({"op": "defer", "pos": pos}));
+        assert_eq!(out["edit"]["text"].as_str().unwrap(), deferred, "{out}");
+    }
+
+    #[test]
+    fn noteflow_grouped_filing_keeps_apparatus_blocks_together() {
+        // Two apparatuses: a footnote, an endnote, then a footnote again. With
+        // grouping on the new footnote's body follows the existing footnote's
+        // block instead of falling before the endnote in reading order.
+        let doc = "א#הערה_בשם(\"1\") ב#הערתסיום_בשם(\"2\") ג#הערה_בשם(\"3\")\n\n#גוף_הערה(\"1\")[א]\n#גוף_הערתסיום(\"2\")[ב]\n";
+        let out = noteflow(
+            doc,
+            json!({"op": "create-body", "name": "3", "grouped": true}),
+        );
+        let text = out["edit"]["text"].as_str().unwrap();
+        let one = text.find(r#"#גוף_הערה("1")"#).unwrap();
+        let three = text.find(r#"#גוף_הערה("3")"#).unwrap();
+        let two = text.find(r#"#גוף_הערתסיום("2")"#).unwrap();
+        assert!(one < three && three < two, "{text}");
     }
 }

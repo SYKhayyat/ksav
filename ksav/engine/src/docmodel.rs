@@ -1205,7 +1205,7 @@ pub(crate) fn deferred_of(text: &str) -> Deferred {
     deferred_scan(text, &facts, &cs)
 }
 
-pub(crate) fn deferred_scan(text: &str, facts: &Facts, calls: &[Call]) -> Deferred {
+fn deferred_scan(text: &str, facts: &Facts, calls: &[Call]) -> Deferred {
     let closes: HashMap<usize, usize> = facts.closes.iter().copied().collect();
     let mut refs = Vec::new();
     let mut defs = Vec::new();
@@ -3041,6 +3041,24 @@ fn json_span_text(
     })
 }
 
+/// Does a note's head carry `מזהה: "id"`? A pin written without the space after
+/// the colon is the same pin (`subrange.ts::pinnedNote`).
+fn has_note_id(head: &str, id: &str) -> bool {
+    let key = "מזהה:";
+    let mut rest = head;
+    while let Some(at) = rest.find(key) {
+        let mut after = &rest[at + key.len()..];
+        after = after.trim_start();
+        if let Some(quoted) = after.strip_prefix('"') {
+            if quoted.starts_with(id) && quoted[id.len()..].starts_with('"') {
+                return true;
+            }
+        }
+        rest = &rest[at + key.len()..];
+    }
+    false
+}
+
 /// `narrowing`: `{text, op?}` — `notes` (a scope's note span) or `note` (the
 /// one note pinned with `id`).
 pub fn narrowing_request(input: &str) -> Reply {
@@ -3057,9 +3075,8 @@ pub fn narrowing_request(input: &str) -> Reply {
     match op {
         "note" => {
             let id = v.get("id").and_then(Value::as_str).unwrap_or("");
-            let arg = format!("מזהה: \"{id}\"");
             let found = notes.iter().find(|n| {
-                n.has_body && n.deferred.is_none() && text[n.from..n.body_from].contains(&arg)
+                n.has_body && n.deferred.is_none() && has_note_id(&text[n.from..n.body_from], id)
             });
             let Some(n) = found else {
                 return Reply::ok(json!({
@@ -3127,9 +3144,10 @@ pub fn narrowing_request(input: &str) -> Reply {
                 .and_then(Value::as_u64)
                 .and_then(|c| utf16_to_byte(text, c as usize));
             let pinned = if under != "all" && under != "caret" {
-                let arg = format!("מזהה: \"{under}\"");
                 notes.iter().position(|n| {
-                    n.has_body && n.deferred.is_none() && text[n.from..n.body_from].contains(&arg)
+                    n.has_body
+                        && n.deferred.is_none()
+                        && has_note_id(&text[n.from..n.body_from], under)
                 })
             } else {
                 None
@@ -3417,7 +3435,7 @@ pub fn styles_request(input: &str) -> Reply {
                 let Some(&si) = names.get(c.name.as_str()) else {
                     continue;
                 };
-                if !c.hash || pos < c.from || pos > c.to {
+                if !c.hash || pos < c.from || pos >= c.to {
                     continue;
                 }
                 // Innermost call wins; the definition itself does not count.

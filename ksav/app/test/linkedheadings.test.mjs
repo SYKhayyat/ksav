@@ -73,6 +73,13 @@ function stubLinked(answer = {}) {
           skipped: t?.skipped ?? 0,
         };
       }
+      if (req.op === "write-declaration") {
+        if (!req.declaration) return { text: req.text, declared: false };
+        const lines = req.text.split("\n");
+        return lines.includes(req.declaration)
+          ? { text: req.text, declared: false }
+          : { text: `${req.declaration}\n${req.text}`, declared: true };
+      }
       return {};
     },
   });
@@ -237,7 +244,8 @@ export async function run() {
       check("the transfer is asked of the sorted text, after it", ops[1], "transfer-headings");
       check("and the text it was asked of is the sort's answer", stub.seen[1].commentary, sorted);
       check("with the levels the writer picked", stub.seen[1].options.levels, [1]);
-      check("and the flag's plan came last", ops[2], "note-plan");
+      check("and the flag's plan came after it", ops[2], "note-plan");
+      check("with the declaration written last", ops[3], "write-declaration");
       ok("the document carries the declaration and the copied headings", v.text().includes(DECL_RESERVE) && v.text().includes(MARK));
       check("the sort is still the step the writer takes back", steps.at(-1).userEvent, "linked.sort.reserve");
       ok("the writer is told how many units moved", chrome.status().includes("2"));
@@ -273,7 +281,11 @@ export async function run() {
       const { v } = watched(before);
       await sortDocument(v, { base: "בסיס", interweave: "reserve" });
       await settle();
-      check("no headings asked for, no transfer request", stub.seen.map((r) => r.op), ["sort", "note-plan"]);
+      check("no headings asked for, no transfer request", stub.seen.map((r) => r.op), [
+        "sort",
+        "note-plan",
+        "write-declaration",
+      ]);
       stub.restore();
     }
 

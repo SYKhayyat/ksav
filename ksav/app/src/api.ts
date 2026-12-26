@@ -1540,9 +1540,14 @@ export interface LinkedPlacedHeading {
 
 /** What a `linked` request may ask (#64, #68). */
 export interface LinkedRequest {
-  op: "base-order" | "explicit-order" | "sort" | "note-plan" | "transfer-headings";
+  op: "base-order" | "explicit-order" | "sort" | "note-plan" | "transfer-headings" | "write-declaration";
   /** The commentary text, for `sort`, `note-plan` and `transfer-headings`. */
   commentary?: string;
+  /** The document text, for `write-declaration`. */
+  text?: string;
+  /** The channel and declaration line to write, for `write-declaration`. */
+  channel?: string;
+  declaration?: string | null;
   /** The base text, or a list of titles for an explicit order. */
   base?: string | string[];
   /** The titles an explicit order is made of. */
@@ -1576,6 +1581,8 @@ export interface LinkedAnswer {
   declarations?: string[];
   inserted?: LinkedPlacedHeading[];
   skipped?: number;
+  /** Whether `write-declaration` wrote or rewrote the declaration line. */
+  declared?: boolean;
   error?: string | null;
 }
 

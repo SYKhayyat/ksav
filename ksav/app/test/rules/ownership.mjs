@@ -34,15 +34,25 @@ export const CLASSIFIED = {
   // The jump, the anchor and the body preview are the engine's `deferred`
   // service (#442). What is left here reads the scan for the *edits* —
   // deferring, inlining and filing bodies — which are #444's rules.
-  deferred: { kind: "model", issue: 444, why: "deferring, inlining and filing a note's body" },
+  // Deferring and inlining a body are the engine's `noteflow` service now
+  // (#444): what stays here is the file/region rewrite for a body being filed
+  // in a home, and the lint's report.
+  deferred: { kind: "plumbing", issue: null, why: "rewrites a body's home and reports the pairing's lint; whether a note moves is `noteflow`'s" },
   insertion: { kind: "transport", issue: null, why: "the client half of the engine's insertedit: the one insertion path and the writer's snippet settings" },
   notenav: { kind: "transport", issue: null, why: "the client half of the engine's noteflow: which box shows a note, and the two keys" },
   // `BUILT_IN` is the command vocabulary — what the palette lists, what a key can
   // be bound to. The engine has that table (`/commands`), so this one is a second
   // answer rather than a move (#443).
-  actionsurface: { kind: "model", issue: 443, why: "the command vocabulary, which the core also has" },
+  // The command doors in `BUILT_IN` are named from the engine's command pairing
+  // (`COMMAND_EN`, generated from the registry) rather than a hand-written
+  // second vocabulary (#443). What is left is the dispatcher.
+  actionsurface: { kind: "transport", issue: null, why: "the action table and dispatcher; command names come from the engine's registry" },
   tagselect: { kind: "plumbing", issue: null, why: "tag selection over the engine's tags answer: the ranges are asked, the selection is the view's" },
-  styles: { kind: "model", issue: 442, why: "what a style class means, and which are declared" },
+  // `styles.ts` is the client half of the engine's `styles` service now (#442,
+  // #443): what a style class means and which paragraph style a line has are
+  // `customs`/`at` on the shelf; what keeps reading here is rewriting a call's
+  // arguments.
+  styles: { kind: "plumbing", issue: null, why: "rewrites a style call's arguments; what a style is and which one a caret is in are the engine's" },
   editoracts: { kind: "transport", issue: null, why: "the client half of the engine's commandedit: claim the command, ask, dispatch the answer" },
 
   // ---- the wiring, which reads the text and decides nothing ----
@@ -135,7 +145,9 @@ export const QUESTIONS = [
     id: "narrowing",
     question: "which note the caret is inside",
     engine: "narrowing",
-    view: ["narrowing.ts:146 notesSpan"],
+    // The lists and the pinned note are the engine's `narrowing` service,
+    // read off the shelf (#442, #443).
+    view: [],
     issue: 442,
   },
   {
@@ -278,7 +290,7 @@ export const QUESTIONS = [
     engine: "noteflow",
     // `noteflow.ts` and `notedelete.ts` are deleted (#444): the rule is the
     // engine's `noteflow`, and `notenav.ts` routes the boxes and the keys.
-    view: ["deferred.ts (defer and inline, which rewrite a marker and its body)"],
+    view: [],
     issue: 444,
   },
   {
@@ -294,7 +306,9 @@ export const QUESTIONS = [
     id: "style-classes",
     question: "what a style class means, and which paragraph style a line has",
     engine: "styles",
-    view: ["styles.ts (style classes and paragraph styles)"],
+    // The TypeScript walk is deleted (#442, #443): `customs`, `at` and
+    // `name-error` are the engine's `styles` service, read off the shelf.
+    view: [],
     issue: 442,
   },
 
@@ -327,7 +341,9 @@ export const QUESTIONS = [
     id: "vocabulary",
     question: "what a command is called, in both languages",
     engine: "commands",
-    view: ["actionsurface.ts (a second command vocabulary beside /commands)"],
+    // The second vocabulary is deleted (#443): the command doors are derived
+    // from the engine's own pairing, and `/commands` serves both names.
+    view: [],
     issue: 443,
   },
   {

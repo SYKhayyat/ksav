@@ -112,7 +112,7 @@ const noIssue = model.filter(([, v]) => !Number.isInteger(v.issue)).map(([n]) =>
 record("every model entry names the issue that moves it", noIssue.length === 0, noIssue.join(", "));
 
 // ---- 5. the two numbers that may only fall ----
-const MODEL_OF_VIEW = 3; // 15 at the split; #442, #443 and #444 each retired some. Target 0.
+const MODEL_OF_VIEW = 0; // 15 at the split; #442, #443 and #444 each retired some. Target 0.
 // 43 since 21 December 2026, with no new reading: the word count moved out of
 // `layout.ts`, which draws and so was never counted here, into `wordcount.ts`.
 // 42 since the format conversion moved to the engine (#442): `interchange.ts`

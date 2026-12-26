@@ -33,14 +33,23 @@ export function headingsIn(text) {
       argsTo: m[1] ? from + m[0].indexOf(")") : null,
     });
   }
+  // The engine's `sectionEnd`: the next heading at this level or shallower,
+  // or the end of the document.
+  for (const h of out) {
+    const next = out.find((o) => o.from > h.from && o.level <= h.level);
+    h.sectionEnd = next ? next.from : text.length;
+  }
   return out;
+}
+
+/** The engine's `headingedit` handler for the fixture headings. */
+export function headingEditHandler(text, op) {
+  return op === "headings" ? { headings: headingsIn(text) } : {};
 }
 
 /** Install the stub heading service and return its restore. */
 export function stubHeadings() {
-  return stubEdits({
-    headingEdit: (text, op) => (op === "headings" ? { headings: headingsIn(text) } : {}),
-  });
+  return stubEdits({ headingEdit: headingEditHandler });
 }
 
 /** Let the heading lists for `docs` land on the shelf. */

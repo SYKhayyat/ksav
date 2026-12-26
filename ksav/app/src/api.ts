@@ -1255,6 +1255,8 @@ export interface HeadingRow {
   /** Inside the `(…)`, when the call has one; null when it does not. */
   argsFrom: number | null;
   argsTo: number | null;
+  /** Where this heading's section ends: the next same-or-higher heading or its container's close. */
+  sectionEnd: number;
 }
 
 export interface HeadingEditAnswer {

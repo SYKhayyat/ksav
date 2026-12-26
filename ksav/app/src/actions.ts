@@ -50,53 +50,43 @@
  * about commands — which is also what keeps the pairing sweep able to read this
  * file honestly rather than by exemption.
  */
-export const ACTION_COMMAND = {
-  bold: "הדגשה",
-  italic: "נטוי",
-  underline: "קו_תחתון",
-  footnote: "הערה",
-  // Routed through `insertSnippet` like everything else, so it arrives with its
-  // scaffolding — the `#הערות_בסוף()` dump, without which every endnote in the
-  // document is collected and never printed.
-  endnote: "הערתסיום",
-  // The margin note, which the product has always been able to set and has
-  // never had a door to.
-  //
-  // The ribbon's third note button was `#הערת_צד` — which is a **callout**, a
-  // blue emphasis box (`commands.rs:229`, category `block`), sitting between the
-  // footnote and the endnote where its Hebrew name reads "side note". So a
-  // writer who wanted a note down the margin pressed it and got a blue box,
-  // while `#הערת_גיליון` — the real thing — was reachable only by finding the
-  // Notes chooser and knowing to look under "margin".
-  //
-  // That is the second time this exact group has done this. The comment above
-  // it in `main.ts` describes the first: `⁑` held the button for a cosmetic
-  // alias while the real tiered note had none.
-  //
-  // Routed through `insertSnippet` like the endnote, and for the same reason:
-  // the margin layout carries a `wrap` (`#עם_הערות_צד[…]`), and a bare splice of
-  // `#הערת_גיליון[…]` compiles into a document that prints nothing in the margin.
-  sidenote: "הערת_גיליון",
-  h1: "כותרת1",
-  h2: "כותרת2",
-  h3: "כותרת3",
-  bullets: "רשימה",
-  numbered: "ממוספרת",
-  table: "טבלה",
-  toc: "תוכן",
-  center: "מרכז",
-  right: "ימין",
-  left: "שמאל",
-  // Two of the breaks whose command is spliced in at the caret and generated a
-  // door from this table. `lineBreak` also has a key now but stays in
-  // `BREAK_COMMAND` with `columnBreak`, and its door is hand-listed in the shell
-  // beside `hiddenBreak`. See `BREAKS` for the whole family and the fence on it.
-  paraBreak: "מעבר_פסקה",
-  pageBreak: "מעבר_עמוד",
+/**
+ * The one list, and it is the engine's: each door names its command by the
+ * English alias the registry carries (commands), and the Hebrew name comes from
+ * the same table. Nothing here states a second vocabulary (#443).
+ */
+const DOOR_ALIAS = {
+  bold: "bold",
+  italic: "italic",
+  underline: "uline",
+  footnote: "fnote",
+  endnote: "endnote",
+  sidenote: "sidenote",
+  h1: "h1",
+  h2: "h2",
+  h3: "h3",
+  bullets: "bullets",
+  numbered: "numbered",
+  table: "mktable",
+  toc: "toc",
+  center: "center_",
+  right: "right_",
+  left: "left_",
+  paraBreak: "parabreak",
+  pageBreak: "pbreak",
 } as const;
 
+/** English alias to its Hebrew command, from the engine's own pairing. */
+const HE_OF_EN: Readonly<Record<string, string>> = Object.fromEntries(
+  Object.entries(COMMAND_EN).map(([he, en]) => [en, he]),
+);
+
+export const ACTION_COMMAND = Object.fromEntries(
+  Object.entries(DOOR_ALIAS).map(([id, en]) => [id, HE_OF_EN[en] ?? en]),
+) as Record<keyof typeof DOOR_ALIAS, string>;
+
 /** The action ids that insert a registry command. */
-export type CommandAction = keyof typeof ACTION_COMMAND;
+export type CommandAction = keyof typeof DOOR_ALIAS;
 
 /**
  * The doors that do **not** splice their command in at the caret.
@@ -243,6 +233,7 @@ export function actionForCommand(he: string): CommandAction | undefined {
  * a resolved id→name map, so this file never imports the recorder.
  */
 import { hasKey, t, tf } from "./i18n";
+import { COMMAND_EN } from "./engine.gen";
 import * as structure from "./structure";
 import * as styles from "./styles";
 

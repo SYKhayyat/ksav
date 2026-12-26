@@ -145,7 +145,7 @@ const INVENTORY = {
   "src/stylespanel.ts:insertSnippet": "guarded; insertSnippet never rejects — a refusal answers false",
   "src/editorstate.ts:followMarker": "guarded; a refused note lookup falls back to the click's own reveal",
   "src/noteschooser.ts:followIntoNote": "guarded; a refused placement leaves the caret where the insertion put it",
-  "src/narrowing.ts:wordsOf": "guarded; wordsOf never rejects — a refused ask answers empty",
+  "src/deferred-editor.ts:noteFlow": "guarded; a failed noteflow answer leaves the lint's offer to write a body alone",
   // The pane redraws went async when the words came from the engine's `words`
   // service (#373): every await inside them is `wordsOf`, which answers empty
   // rather than rejecting, and the rest is DOM they build themselves.

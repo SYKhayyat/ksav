@@ -19,8 +19,10 @@
 // silently discard styling a writer typed by hand.
 
 import { bothSpellings } from "./engine.gen";
-import { isNameStart, nameEnd, nameStartBefore, scan, splitArgs, topLevelColon } from "./spans";
-import type { Scan } from "./spans";
+import { scan, splitArgs, topLevelColon } from "./spans";
+import { remembered, rememberedNow } from "./edits";
+import type { StylesAnswer } from "./api";
+import * as runtime from "./runtime";
 import { typstString } from "./typst-escape";
 
 export type StyleCommand =
@@ -1043,95 +1045,54 @@ export interface CustomStyle {
   lang: CommandLang;
 }
 
-/**
- * The head of a definition — `#let name(param) =` — on the line before the
- * `#עיצוב` call, if that is what stands there.
- *
- * Walked backwards from the call with `spans.nameStartBefore` rather than
- * matched with a regex over the identifier characters: the name class is the
- * lexer's and is stated once, in `spans.ts` (#304). `before` runs from the
- * line's start (or the newline before it) to the call, so both ends are
- * anchored. Returns where the line's indentation starts, in `before`.
- */
-function styleHead(before: string): { name: string; param: string; at: number } | null {
-  let i = before.length;
-  const skip = () => {
-    while (i > 0 && (before[i - 1] === " " || before[i - 1] === "\t")) i--;
-  };
-  const take = (ch: string): boolean => {
-    skip();
-    if (i > 0 && before[i - 1] === ch) {
-      i--;
-      return true;
-    }
-    return false;
-  };
-  if (!take("=") || !take(")")) return null;
-  skip();
-  const paramFrom = nameStartBefore(before, i);
-  if (paramFrom === i) return null;
-  const param = before.slice(paramFrom, i);
-  i = paramFrom;
-  if (!take("(")) return null;
-  skip();
-  const nameFrom = nameStartBefore(before, i);
-  if (nameFrom === i) return null;
-  const name = before.slice(nameFrom, i);
-  i = nameFrom;
-  skip();
-  if (i < 3 || before.slice(i - 3, i) !== "let") return null;
-  i -= 3;
-  if (i > 0 && before[i - 1] === "#") i--;
-  while (i > 0 && (before[i - 1] === " " || before[i - 1] === "\t")) i--;
-  if (i !== 0 && before[i - 1] !== "\n") return null;
-  return { name, param, at: i };
+/** What the engine's `styles` service answers, asked and kept on the shelf. */
+function askStyles(
+  text: string,
+  op: "customs" | "at" | "name-error",
+  args: Record<string, unknown> = {},
+): Promise<StylesAnswer> {
+  const backend = runtime.backend;
+  if (!backend || typeof backend.styles !== "function") return Promise.resolve({});
+  return backend.styles(text, op, args);
 }
+
+/** One style row as the engine wrote it, as the view reads it. */
+function styleOf(raw: Record<string, unknown> | null | undefined): CustomStyle | null {
+  if (!raw) return null;
+  const args = new Map<string, string>(
+    Object.entries((raw.args ?? {}) as Record<string, string>).map(([k, v]) => [k, String(v)]),
+  );
+  return {
+    name: String(raw.name ?? ""),
+    param: String(raw.param ?? ""),
+    from: Number(raw.from ?? 0),
+    to: Number(raw.to ?? 0),
+    args,
+    lang: raw.lang === "en" ? "en" : "he",
+  };
+}
+
+/** Nothing yet: the conservative answer while the ask is out. */
+const NO_STYLES: CustomStyle[] = [];
 
 /**
  * Every custom style the document defines, in the order they are written.
  *
- * Found through `scan`, which sees the call *without* its `#` — inside a `#let`
- * body Typst is in code context, so `עיצוב(…)` is written bare. A regex over
- * `#עיצוב` would have found none of them.
+ * The engine's `styles customs` answer (#442); a synchronous reader gets it
+ * from the shelf, and asks once when it has none (#443).
  */
-// Derived from the scan and cached on it, the way `headings.ts` caches on the
-// same object. The scan is already the per-version memo; anything computed from
-// it should hang off that rather than be rebuilt. `updateContextBar` calls this
-// on every arrow key to fill the paragraph-style `<select>`, so without the map
-// a caret move re-walked every node — and re-copied the whole document prefix
-// per style, below — for a result that almost never changes.
-const STYLES_CACHED = new WeakMap<Scan, CustomStyle[]>();
-
 export function findCustomStyles(doc: string): CustomStyle[] {
-  const s = scan(doc);
-  const hit = STYLES_CACHED.get(s);
-  if (hit) return hit;
-  const names = bothSpellings("עיצוב");
-  const out: CustomStyle[] = [];
-  for (const n of s.nodes) {
-    if (!n.args || !names.includes(n.name)) continue;
-    // The definition head sits on the line the call opens on, so look only at
-    // that line rather than copying the entire prefix of the document (which,
-    // with an unanchored `^|\n` regex, was O(document) per style — O(styles ×
-    // document) overall). The window starts at the newline before the call so
-    // the `(?:^|\n)` anchor still has its boundary to match.
-    const nl = doc.lastIndexOf("\n", n.from - 1);
-    const start = nl < 0 ? 0 : nl;
-    const head = styleHead(doc.slice(start, n.from));
-    if (!head) continue;
-    const raw = splitStyleArgs(doc.slice(n.args.from, n.args.to));
-    out.push({
-      name: head.name,
-      param: head.param,
-      // The definition is the line, not the break before it.
-      from: start + head.at,
-      to: n.args.to + 1,
-      args: new Map([...raw].map(([k, v]) => [canonicalKey(k), v])),
-      lang: n.name === "עיצוב" ? "he" : "en",
-    });
-  }
-  STYLES_CACHED.set(s, out);
-  return out;
+  const answer = remembered<StylesAnswer>("styles:customs", doc, () => askStyles(doc, "customs"));
+  if (!answer?.styles?.length) return NO_STYLES;
+  return answer.styles.map((r) => styleOf(r)).filter((s): s is CustomStyle => s !== null);
+}
+
+/** The same answer, awaited — for a caller that can wait before asking again. */
+export async function customStylesNow(doc: string): Promise<CustomStyle[]> {
+  const answer = await rememberedNow<StylesAnswer>("styles:customs", doc, () =>
+    askStyles(doc, "customs"),
+  );
+  return (answer.styles ?? []).map((r) => styleOf(r)).filter((s): s is CustomStyle => s !== null);
 }
 
 /** One by name, or null. */
@@ -1143,26 +1104,14 @@ export function findCustomStyle(doc: string, name: string): CustomStyle | null {
  * The custom style the caret is standing in, innermost first.
  *
  * What the paragraph-style dropdown reads to show where you *are* rather than
- * what was last pressed — the same job `headingAt` does for a heading. The
- * definition itself does not count as being inside the style: standing on the
- * `#let` line is standing in the document, not in styled text.
+ * what was last pressed — the engine's `styles at` answer (#442), read off the
+ * shelf while the answer for this caret is on its way (#443).
  */
 export function customStyleAt(doc: string, pos: number): CustomStyle | null {
-  const styles = findCustomStyles(doc);
-  if (!styles.length) return null;
-  const byName = new Map(styles.map((s) => [s.name, s]));
-  let best: CustomStyle | null = null;
-  let bestDepth = -1;
-  for (const n of scan(doc).nodes) {
-    const style = byName.get(n.name);
-    if (!style || !n.hash) continue;
-    // `to` is one past the closing bracket: the caret is inside only up to it.
-    if (pos < n.from || pos >= n.to) continue;
-    if (n.depth < bestDepth) continue;
-    bestDepth = n.depth;
-    best = style;
-  }
-  return best;
+  const answer = remembered<StylesAnswer>(`styles:at:${pos}`, doc, () =>
+    askStyles(doc, "at", { pos }),
+  );
+  return answer ? styleOf(answer.style) : null;
 }
 
 function renderCustomStyle(
@@ -1215,61 +1164,24 @@ export function defineCustomStyle(
   name: string,
   args: Record<string, string> = {},
   lang: CommandLang = "he",
+  existing: readonly CustomStyle[] = findCustomStyles(doc),
 ): string {
-  if (findCustomStyle(doc, name)) return doc;
+  if (existing.some((s) => s.name === name)) return doc;
   const param = lang === "en" ? "body" : "תוכן";
   const line = renderCustomStyle(name, param, new Map(Object.entries(args)), lang);
   // Under the styles already there, so a second one does not jump the first.
-  const existing = findCustomStyles(doc);
   const at = existing.length ? existing[existing.length - 1].to : 0;
   return at === 0 ? `${line}\n${doc}` : `${doc.slice(0, at)}\n${line}${doc.slice(at)}`;
 }
 
 /**
- * Whether a name may be used for a style.
- *
- * A Typst identifier, and not one the registry already has — shadowing `#הערה`
- * with a paragraph style would take the footnote away from the whole document,
- * silently, and the error would surface a hundred lines later.
+ * Whether a name may be used for a style — the engine's `styles name-error`
+ * answer (#442): a Typst identifier, not a keyword, and not one the registry
+ * already has.
  */
-/**
- * Words a style cannot be named: Typst's keywords, which have the shape of an
- * identifier and cannot be bound by `let`. `#let let(x) = עיצוב(x)` is a syntax
- * error, and `_` is a discard pattern rather than a name.
- */
-const RESERVED_STYLE_NAMES: ReadonlySet<string> = new Set([
-  "_",
-  "as",
-  "auto",
-  "break",
-  "continue",
-  "context",
-  "else",
-  "false",
-  "for",
-  "if",
-  "import",
-  "in",
-  "include",
-  "let",
-  "none",
-  "not",
-  "or",
-  "and",
-  "return",
-  "set",
-  "show",
-  "true",
-  "while",
-]);
-
-export function styleNameError(name: string, taken: readonly string[]): string | null {
-  const n = name.trim();
-  if (!n) return "styleNameEmpty";
-  if (!isNameStart(n.charCodeAt(0)) || nameEnd(n, 0) !== n.length) return "styleNameBad";
-  if (RESERVED_STYLE_NAMES.has(n)) return "styleNameReserved";
-  if (taken.includes(n)) return "styleNameTaken";
-  return null;
+export async function styleNameErrorNow(name: string, taken: readonly string[]): Promise<string | null> {
+  const answer = await askStyles(name, "name-error", { name, taken });
+  return typeof answer.error === "string" ? answer.error : null;
 }
 
 /** The levels back as a pattern, or null when every level said nothing. */

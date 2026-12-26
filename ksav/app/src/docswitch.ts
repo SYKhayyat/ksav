@@ -120,10 +120,11 @@ export async function openDoc(id: string, opts: { handedOver?: boolean } = {}) {
   // every later save reported success and wrote nothing: the writer's text
   // stopped reaching storage with no banner and no dot. The flag says how long
   // a switch is in flight, and a switch that failed is not in flight.
+  let leaving: string | null = null;
   runtime.setSwitching(true);
   try {
     stashFocused();
-    const leaving = runtime.currentDoc?.id ?? null;
+    leaving = runtime.currentDoc?.id ?? null;
     // Leave the departing document the window it was arranged in (#352), before
     // the arriving one replaces it and this tree becomes its own.
     if (leaving && !opts.handedOver) {

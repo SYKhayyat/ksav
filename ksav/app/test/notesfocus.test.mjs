@@ -13,6 +13,11 @@ import { fakeView } from "./harness.mjs";
 import { renderNotesChooser } from "../.tmp-test/noteschooser.mjs";
 import * as runtime from "../.tmp-test/runtime.mjs";
 
+/** A node, then each of its ancestors. */
+function* upward(node) {
+  for (let n = node; n; n = n.parent) yield n;
+}
+
 class FakeText {
   constructor(text) {
     this.text = String(text);
@@ -87,7 +92,7 @@ class FakeEl {
     if (this.isConnected()) globalThis.document._active = this;
   }
   isConnected() {
-    for (let n = this; n; n = n.parent) if (n === globalThis.document.body) return true;
+    for (const n of upward(this)) if (n === globalThis.document.body) return true;
     return false;
   }
   contains(other) {
@@ -95,7 +100,7 @@ class FakeEl {
     return false;
   }
   click() {
-    for (let n = this; n; n = n.parent) {
+    for (const n of upward(this)) {
       for (const fn of n.handlers.get("click") ?? []) fn({ target: this, preventDefault() {}, stopPropagation() {} });
     }
   }

@@ -9,6 +9,11 @@
 import { ok, check } from "./harness.mjs";
 import { mountPanel, closePanel, wirePanel, resetPanels } from "../.tmp-test/panels.mjs";
 
+/** A node, then each of its ancestors. */
+function* upward(node) {
+  for (let n = node; n; n = n.parent) yield n;
+}
+
 class FakeText {
   constructor(text) {
     this.text = String(text);
@@ -89,7 +94,7 @@ class FakeEl {
     if (this.isConnected()) globalThis.document._active = this;
   }
   isConnected() {
-    for (let n = this; n; n = n.parent) if (n === globalThis.document.body) return true;
+    for (const n of upward(this)) if (n === globalThis.document.body) return true;
     return false;
   }
   contains(other) {

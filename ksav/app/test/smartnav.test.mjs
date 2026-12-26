@@ -70,6 +70,11 @@ function matches(node, sel) {
   return sel.split(",").some((part) => matchOne(node, part.trim()));
 }
 
+/** A node, then each of its ancestors. */
+function* upward(node) {
+  for (let n = node; n; n = n.parent) yield n;
+}
+
 class FakeEl {
   constructor(tag) {
     this.tagName = String(tag).toUpperCase();
@@ -174,7 +179,7 @@ class FakeEl {
     return matches(this, sel);
   }
   closest(sel) {
-    for (let n = this; n; n = n.parent) if (n instanceof FakeEl && matches(n, sel)) return n;
+    for (const n of upward(this)) if (n instanceof FakeEl && matches(n, sel)) return n;
     return null;
   }
   click() {

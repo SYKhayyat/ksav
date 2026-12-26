@@ -75,6 +75,11 @@ function selectorParts(sel) {
   return { want, forbid, attrs };
 }
 
+/** A node, then each of its ancestors. */
+function* upward(node) {
+  for (let n = node; n; n = n.parent) yield n;
+}
+
 class FakeText {
   constructor(text) {
     this.text = String(text);
@@ -170,7 +175,7 @@ class FakeEl {
     this.replaceChildren(new FakeText(v));
   }
   closest(sel) {
-    for (let n = this; n; n = n.parent) if (n instanceof FakeEl && n.matches(sel)) return n;
+    for (const n of upward(this)) if (n instanceof FakeEl && n.matches(sel)) return n;
     return null;
   }
   /** Every descendant, self included. */
@@ -184,7 +189,7 @@ class FakeEl {
   /** Fire `click`, bubbling, with `target` fixed at the node that was clicked. */
   click() {
     const e = { target: this, stopPropagation() {}, preventDefault() {} };
-    for (let n = this; n; n = n.parent) for (const fn of n.handlers.get("click") ?? []) fn(e);
+    for (const n of upward(this)) for (const fn of n.handlers.get("click") ?? []) fn(e);
   }
   find(pred) {
     return [...this.walk()].find(pred) ?? null;

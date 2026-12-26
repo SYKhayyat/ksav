@@ -144,6 +144,22 @@ const GERSHAYIM_FORMS = new Set([...HEBREW.gershayim[0]]);
 const GERESH = HEBREW.geresh[1];
 const GERSHAYIM = HEBREW.gershayim[1];
 
+/**
+ * The same tables by code point, for the fold's fast path.
+ *
+ * A sefer is written in the Hebrew block and in ASCII punctuation, and neither
+ * needs `normalize` or `toLowerCase` to fold: a Hebrew letter is its own
+ * compatibility decomposition, and the five final forms are a one-step table.
+ * The sets are the string tables above, read once, so the two cannot drift.
+ */
+const FINAL_CP = new Map<number, number>(
+  Object.entries(FINAL_LETTERS).map(([from, to]) => [from.codePointAt(0) ?? 0, to.codePointAt(0) ?? 0]),
+);
+const GERESH_CP = new Set([...HEBREW.geresh[0]].map((c) => c.codePointAt(0) ?? 0));
+const GERSHAYIM_CP = new Set([...HEBREW.gershayim[0]].map((c) => c.codePointAt(0) ?? 0));
+const HEB_LETTER_LO = 0x5d0;
+const HEB_LETTER_HI = 0x5ea;
+
 /** One original character as the normal form for matching, or the same character. */
 function foldPiece(piece: string): string {
   const final = FINAL_LETTERS[piece];
@@ -185,20 +201,36 @@ export function foldText(s: string, caseSensitive: boolean): Folded {
       for (let k = lastUnits; k < ends.length; k++) ends[k] = i;
       continue;
     }
-    // CodeMirror's own string search compares text in compatibility
-    // decomposition, so a precomposed `é` and an `e` with its point agree.
-    // The fold keeps that, dropping Hebrew points that a presentation form
-    // decomposes into.
-    let folded = "";
-    for (const unit of s.slice(at, at + len).normalize("NFKD")) {
-      const cpUnit = unit.codePointAt(0) ?? 0;
-      if (!isHebrewMark(cpUnit)) folded += foldPiece(unit);
+    let shown: string;
+    if (cp < 0x80) {
+      // ASCII: its own decomposition, and only the capital letters fold.
+      shown = cp >= 0x41 && cp <= 0x5a && !caseSensitive ? String.fromCharCode(cp + 32) : String.fromCharCode(cp);
+    } else if (cp >= HEB_LETTER_LO && cp <= HEB_LETTER_HI) {
+      // A Hebrew letter: no case and no compatibility form, except the five
+      // final letters, which fold to the medial shape.
+      shown = String.fromCharCode(FINAL_CP.get(cp) ?? cp);
+    } else if (GERESH_CP.has(cp)) {
+      shown = GERESH;
+    } else if (GERSHAYIM_CP.has(cp)) {
+      shown = GERSHAYIM;
+    } else if (WORD_BREAKING.has(cp)) {
+      shown = " ";
+    } else {
+      // CodeMirror's own string search compares text in compatibility
+      // decomposition, so a precomposed `é` and an `e` with its point agree.
+      // The fold keeps that, dropping Hebrew points that a presentation form
+      // decomposes into.
+      let folded = "";
+      for (const unit of s.slice(at, at + len).normalize("NFKD")) {
+        const cpUnit = unit.codePointAt(0) ?? 0;
+        if (!isHebrewMark(cpUnit)) folded += foldPiece(unit);
+      }
+      if (!folded) {
+        for (let k = lastUnits; k < ends.length; k++) ends[k] = i;
+        continue;
+      }
+      shown = caseSensitive ? folded : folded.toLowerCase();
     }
-    if (!folded) {
-      for (let k = lastUnits; k < ends.length; k++) ends[k] = i;
-      continue;
-    }
-    const shown = caseSensitive ? folded : folded.toLowerCase();
     const first = ends.length;
     text += shown;
     // One mapping entry per UTF-16 unit of the folded text, not per code

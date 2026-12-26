@@ -9,6 +9,7 @@
 
 import { check, ok } from "./harness.mjs";
 import { visualOrder } from "../.tmp-test/visualorder.mjs";
+import { __test as viewTest } from "@codemirror/view";
 
 export function run() {
   // An RTL line holding an English word: שלום hello עולם, offsets 0..15.
@@ -66,4 +67,31 @@ export function run() {
       return !!got && got.length === 16 && new Set(got).size === 16;
     })(),
   );
+  // view.bidiSpans returns its spans in visual order, and on a line whose
+  // bidi runs nest (an English word with a number in a Hebrew line, or a
+  // Hebrew word with a number inside an English line) that order is not the
+  // logical order of the runs. A line whose spans are not logically tiled must
+  // still be walked: returning null here silently hands the arrow keys back to
+  // CodeMirror's own span-edge stepping, which is what this module exists to
+  // replace.
+  {
+    const line = "a שלום 123 b";
+    const spans = viewTest.computeOrder(line, 0, []).map((s) => ({ from: s.from, to: s.to, level: s.level }));
+    check(
+      "a number inside a Hebrew word inside an English line",
+      visualOrder(line.length, spans, false),
+      [0, 1, 7, 8, 9, 10, 6, 5, 4, 3, 2, 11, 12],
+    );
+  }
+  {
+    const line = "a אב 123 גד z";
+    const spans = viewTest.computeOrder(line, 0, []).map((s) => ({ from: s.from, to: s.to, level: s.level }));
+    const got = visualOrder(line.length, spans, false);
+    ok("runs from the bidi pass are not refused for not tiling in array order", got !== null, String(got));
+    ok(
+      "and every offset is still visited once",
+      !!got && got.length === line.length + 1 && new Set(got).size === got.length,
+      String(got),
+    );
+  }
 }

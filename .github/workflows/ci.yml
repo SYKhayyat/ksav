@@ -145,14 +145,86 @@ jobs:
           curl -fsSL --retry 3 -o /tmp/pandoc.deb https://github.com/jgm/pandoc/releases/download/3.7.0.2/pandoc-3.7.0.2-1-amd64.deb
           sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 update
           sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 install -y /tmp/pandoc.deb unzip
-      # No LTO, as in every engine job: this one builds the engine too, once for
-      # each mutant that breaks Rust or the prelude, at nearly five minutes a time.
+      # No LTO, as in every engine job.
+      #
+      # **And not the mutation run.** `editor-mutants` is the last check of the
+      # editor group and the only slow one: 32 of this job's 37 minutes on
+      # 2026-12-25, because every mutant that breaks Rust or the prelude rebuilt
+      # the release engine twice. It has a job and a matrix of its own below
+      # (`mutants`); leaving it out here takes this job to about seven minutes.
       - name: Check
         working-directory: ./ksav
         env:
           CARGO_PROFILE_RELEASE_LTO: "false"
           CARGO_PROFILE_BENCH_LTO: "false"
-        run: node tools/gate.mjs editor --require
+        run: node tools/gate.mjs editor --without=editor-mutants --require
+
+  # The fences, shown red on demand (#371), in four legs.
+  #
+  # `test/mutants.mjs` applies every declared mutation in the tree, one at a
+  # time, and expects the fence beside it to go red. All 81 in one process was
+  # 32 minutes of the editor job — the single longest thing in this workflow —
+  # and it is also the most parallel: each mutant touches one file, runs one
+  # fence and puts the file back. `KSAV_MUTANTS_SHARD=i/4` gives each leg every
+  # fourth mutant (round-robin, so the engine ones do not all land together).
+  # Every mutant is in exactly one leg, so the union is still the whole
+  # population.
+  #
+  # This job is the one that builds the release engine ahead of the mutants that
+  # need it: `build:engine` twice per mutant was the cost, and a warm target with
+  # a binary already standing means each such mutant is one relink and no
+  # rebuild afterwards.
+  #
+  # The browser mutants — the ones that need `KSAV_CHROMIUM` and a wasm bundle —
+  # still skip here, out loud, exactly as they did in the editor job. They are
+  # measured in the `browser engine` legs, which have the bundle and the browser.
+  mutants:
+    name: mutations (${{ matrix.shard }} of 4)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: ksav/app/package-lock.json
+      - uses: dtolnay/rust-toolchain@da2b554c362a8fbda0a607a8a294b84449b1f5a4 # 1.97.1
+        with:
+          # `npm run build:lex` compiles the in-editor lexer for wasm32; the
+          # `build:engine` mutants compile the engine for the host.
+          targets: wasm32-unknown-unknown
+      # The engine's own cache — the same key the `engine` job writes, so this
+      # restores what that job built rather than a Typst compiler from cold.
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: "./ksav/engine -> target"
+          cache-on-failure: true
+      - name: Install
+        working-directory: ./ksav/app
+        run: npm ci
+      - name: Build the in-editor lexer
+        working-directory: ./ksav/app
+        run: npm run build:lex
+      # So the first `build:engine` mutant relinks and does not compile a Typst
+      # compiler from cold, and so a mutant whose recipe fails is a mutant that
+      # failed and not a target that was never warm.
+      - name: Build the release engine
+        working-directory: ./ksav/engine
+        env:
+          CARGO_PROFILE_RELEASE_LTO: "false"
+        run: cargo build --release
+      - name: Every declared mutation still turns its fence red
+        working-directory: ./ksav
+        env:
+          CARGO_PROFILE_RELEASE_LTO: "false"
+          CARGO_PROFILE_BENCH_LTO: "false"
+          KSAV_MUTANTS_SHARD: ${{ matrix.shard }}/4
+        run: node tools/gate.mjs editor-mutants --require
 
   engine:
     name: engine
@@ -420,18 +492,61 @@ jobs:
         run: node tools/gate.mjs engine --release --require
 
   wasm:
-    name: browser engine (${{ matrix.half }})
+    name: browser engine (${{ matrix.part }})
     runs-on: ubuntu-22.04
-    timeout-minutes: 75
-    # Two halves of the browser gate, each on its own runner. One job ran them
-    # all and outgrew its 45 minutes (run 49426276512 was killed mid-explore
-    # with ~36 minutes of browser checks behind it), so the longest rules are a
-    # group of their own. Each half builds the same bundle; the cache keeps
-    # that to the relink.
+    timeout-minutes: 45
+    # One leg per slice of the browser gate, each on its own runner.
+    #
+    # Two halves was not enough: the `browser` half was 30 minutes of checks and
+    # the `browser-slow` half 58, of which `doors` alone was 30 — both over or
+    # near the old 75-minute limit once the bundle was built. The unit is the
+    # check's own id, because the gate answers to one (`gate.mjs browser-doors`)
+    # and a leg that ran a whole group would run the other legs' checks again.
+    #
+    # The parts are balanced by the times the run of 2026-12-25 measured, so the
+    # longest leg is about nine minutes of checks behind a six-minute build.
+    # `engine: true` marks the legs that hold a check reading the release binary;
+    # the browser-slow rules never built one and still do not.
     strategy:
       fail-fast: false
       matrix:
-        half: [browser, browser-slow]
+        include:
+          - part: suite
+            checks: browser-suite
+            engine: true
+          - part: first looks
+            checks: browser-firstlook browser-survives browser-toggles
+            engine: true
+          - part: files
+            checks: browser-fileactions browser-reload browser-pagesetup browser-arrangement
+            engine: true
+          - part: panes
+            checks: browser-panewalk browser-scroll browser-previewpages
+            engine: true
+          - part: preview
+            checks: browser-previewreload browser-popups
+            engine: true
+          - part: words
+            checks: browser-notepages browser-drawn browser-dialogs browser-direction browser-typing browser-incremental
+            engine: true
+          - part: writing
+            checks: browser-noteswriter browser-uatedit browser-interference browser-undoable browser-surfaces browser-firstminute
+            engine: true
+          - part: showing
+            checks: browser-showing
+            engine: false
+          - part: errors
+            checks: browser-diagnostics browser-explore
+            engine: false
+          - part: legible
+            checks: browser-legible browser-keeping
+            engine: false
+          - part: covered
+            checks: browser-covered
+            engine: false
+          - part: doors
+            checks: browser-doors
+            engine: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -507,7 +622,7 @@ jobs:
         working-directory: ./ksav/app
         run: node ../../.github/scripts/wasm-smoke.mjs
 
-      # And then the two browser files that need an engine they cannot reach.
+      # And then the rules, in the bundle that carries the engine.
       #
       # This is the only job whose `dist/` carries the engine *inside* the bundle,
       # so it is the only place where a test that reads what a compile answered
@@ -534,26 +649,21 @@ jobs:
       # browser `playwright-core` drives on the Chrome the runner already ships —
       # no download — and one full `node test/run.mjs`.
       # `browser-previewpages` holds the preview's page count to the PDF the
-      # release binary prints, so this job builds that binary too.
-      # Only `browser-previewpages`, in the first half, reads the release binary.
+      # release binary prints, so the legs holding a `browser` rule build that
+      # binary too. The browser-slow rules never read it.
       - name: Build the release engine
-        if: matrix.half == 'browser'
+        if: matrix.engine
         working-directory: ./ksav/engine
         env:
           CARGO_PROFILE_RELEASE_LTO: "false"
         run: cargo build --release
       - name: Drive the offline bundle in a browser
-        if: matrix.half == 'browser'
-        working-directory: ./ksav
-        run: node tools/gate.mjs browser --require
-      - name: Drive the offline bundle in a browser, the longest rules
-        if: matrix.half == 'browser-slow'
         working-directory: ./ksav
         env:
           # A fixed seed on a push, a new one each night (#359).
           KSAV_RULES_SEED: ${{ github.event_name == 'schedule' && 'random' || '' }}
           KSAV_RULES_WALKS: ${{ github.event_name == 'schedule' && '15' || '' }}
-        run: node tools/gate.mjs browser-slow --require
+        run: node tools/gate.mjs ${{ matrix.checks }} --require
 
   # The half of the process that was missing.
   #

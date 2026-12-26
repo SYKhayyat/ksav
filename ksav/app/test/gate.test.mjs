@@ -819,6 +819,16 @@ export async function run() {
   const workflow = readFileSync(workflowPath, "utf8");
   const wLines = codeLines(workflow);
 
+  // Every name a matrix key can take, read off the workflow's own `include:`
+  // rows: `            checks: browser-showing browser-covered`.
+  const matrixValues = (text, key) =>
+    text
+      .split(/\r?\n/)
+      .flatMap((line) => {
+        const m = new RegExp(`^ {12}${key}:\\s*(.+?)\\s*$`, "u").exec(line);
+        return m ? m[1].split(/\s+/).filter(Boolean) : [];
+      });
+
   // Every group named on a runner invocation in the workflow. An invocation
   // with no group runs everything, so it covers all of them.
   const invoked = new Set();
@@ -838,7 +848,15 @@ export async function run() {
     // The metal, not the comment beside it: one job says *in words* which check
     // it cannot measure, and its words are not names of groups.
     const bare = after.replace(/#.*$/, "").trim();
-    const named = bare.split(/\s+/).filter((w) => w && !w.startsWith("-"));
+    // A line that names its checks from a matrix (`gate.mjs ${{ matrix.checks }}`)
+    // is asking for whatever the matrix's `checks:` rows hold. Those rows are in
+    // this same file, so the sweep reads them rather than waving the line
+    // through: every name a leg runs is still held to the runner's own list, and
+    // a needing check is still required by a leg that asks for it by id.
+    const named = bare
+      .replace(/\$\{\{\s*matrix\.(\w+)\s*\}\}/gu, (all, key) => matrixValues(workflow, key).join(" ") || all)
+      .split(/\s+/)
+      .filter((w) => w && !w.startsWith("-"));
     if (!named.length) for (const g of NAMES) invoked.add(g);
     for (const w of named) invoked.add(w);
     // A runner cannot answer "is this machine able to build the shell?" honestly

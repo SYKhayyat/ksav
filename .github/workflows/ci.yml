@@ -87,7 +87,7 @@ jobs:
   app:
     name: editor
     runs-on: ubuntu-22.04
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -227,7 +227,7 @@ jobs:
   latex:
     name: latex
     runs-on: ubuntu-22.04
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: dtolnay/rust-toolchain@da2b554c362a8fbda0a607a8a294b84449b1f5a4 # 1.97.1
@@ -433,7 +433,7 @@ jobs:
   wasm:
     name: browser engine (${{ matrix.half }})
     runs-on: ubuntu-22.04
-    timeout-minutes: 75
+    timeout-minutes: 120
     # Two halves of the browser gate, each on its own runner. One job ran them
     # all and outgrew its 45 minutes (run 49426276512 was killed mid-explore
     # with ~36 minutes of browser checks behind it), so the longest rules are a

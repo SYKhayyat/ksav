@@ -426,3 +426,27 @@ fn a_pdf_a_export_has_a_date_and_produces_a_file() {
     );
 }
 
+/// Count occurrences of a byte needle in the PDF.
+fn count(bytes: &[u8], needle: &str) -> usize {
+    if needle.is_empty() {
+        return 0;
+    }
+    bytes
+        .windows(needle.len())
+        .filter(|w| *w == needle.as_bytes())
+        .count()
+}
+
+/// The table of contents prints the headings once; each of its entries must
+/// also be a link, or the contents page in the exported PDF is a dead list.
+#[test]
+fn the_table_of_contents_entries_are_clickable_links_in_the_pdf() {
+    let body = "#תוכן()\n\n#כותרת1[פרק ראשון]\nטקסט.\n\n#כותרת2[סעיף משנה]\nעוד טקסט.\n";
+    let bytes = compile_pdf(body, &DocConfig::default());
+    let links = count(&bytes, "/Subtype/Link");
+    assert!(
+        links >= 2,
+        "the contents entries are not clickable: {links} link annotation(s) in the PDF"
+    );
+}
+

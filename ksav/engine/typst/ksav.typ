@@ -8822,10 +8822,14 @@
     let tail = if not show_num and show_suf { [#suf] } else { none }
     (head: head, tail: tail)
   }
+  // The default rule wraps each entry in `link(it.element.location(), …)`;
+  // replacing the whole rule without the link made the printed contents page
+  // dead in the PDF, every entry unclickable. Keep the destination.
   show outline.entry: it => {
     let p = parts(it.element)
+    let dest = it.element.location()
     if p.tail == none {
-      it.indented(p.head, it.inner())
+      link(dest, it.indented(p.head, it.inner()))
     } else {
       // `inner()` is the title, the filler and the page number at once, so the
       // suffix is put where the heading puts it — straight after the title —
@@ -8835,7 +8839,7 @@
       if is_rtl { b = "\u{202B}" + b + "\u{202C}" }
       let filler = if it.fill == none { h(1fr) } else { [ #box(it.fill, width: 1fr) ] }
       let entry = b + filler + "\u{2060}" + it.page()
-      it.indented(p.head, entry)
+      link(dest, it.indented(p.head, entry))
     }
   }
   outline(title: title, depth: עומק)

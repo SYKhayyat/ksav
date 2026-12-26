@@ -84,7 +84,7 @@ pub fn backticks(s: &str) -> String {
     // fix, and a second backslash before `\`` would print one.
     let mut slashes = 0usize;
     for c in s.chars() {
-        if c == '`' && slashes % 2 == 0 {
+        if c == '`' && slashes.is_multiple_of(2) {
             out.push('\\');
         }
         out.push(c);

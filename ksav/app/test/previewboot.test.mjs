@@ -135,7 +135,21 @@ export async function run() {
   if (!engineInBundle()) {
     const ci = readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8");
     console.log("SKIPPED previewboot (browser): this bundle keeps the engine at the other end of a wire, so there is no ribbon");
-    ok("previewboot: a CI job runs the browser group, where this file has a ribbon", /gate\.mjs browser --require/u.test(ci));
+    // #497 split the browser gate into one leg per check id, so there is no
+    // `gate.mjs browser --require` line any more: the legs name their checks in
+    // the matrix's `checks:` rows. This file runs with the whole suite, so the
+    // leg that gives it a ribbon is the one whose row names `browser-suite`.
+    const legs = ci
+      .split(/\r?\n/u)
+      .flatMap((line) => {
+        const m = /^\s+checks:\s*(.+?)\s*$/u.exec(line);
+        return m ? m[1].split(/\s+/u).filter(Boolean) : [];
+      });
+    ok(
+      "previewboot: a CI job runs the browser group, where this file has a ribbon",
+      legs.includes("browser-suite"),
+      legs.join(" ") || "(no browser checks named in ci.yml)",
+    );
     return;
   }
   const { b, why } = await browser();

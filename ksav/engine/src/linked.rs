@@ -1597,7 +1597,7 @@ pub fn write_declaration(text: &str, channel: &str, declaration: Option<&str>) -
         }
         let from = text[..n.from].rfind('\n').map_or(0, |i| i + 1);
         let to = text[n.to..].find('\n').map_or(text.len(), |i| n.to + i);
-        if js_trim(&text[from..n.from]) != "" || js_trim(&text[n.to..to]) != "" {
+        if !js_trim(&text[from..n.from]).is_empty() || !js_trim(&text[n.to..to]).is_empty() {
             continue;
         }
         lines.push((from, to));

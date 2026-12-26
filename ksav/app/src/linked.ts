@@ -274,7 +274,7 @@ export function linkedTransaction(before: string, edit: LinkedEdit): Transaction
  * writer nowhere.
  */
 export async function sortDocument(view: EditorView, opts: SortOptions): Promise<boolean> {
-  const before = view.state.doc.toString();
+  const before = runtime.textOf(view);
   const flag = opts.interweave ?? interweaveDefault();
   const sorted = await sortCommentary(before, { ...opts, interweave: flag });
   if (!sorted) return false;
@@ -499,7 +499,7 @@ export function transferTransaction(before: string, after: string): TransactionS
  * says so rather than pushing an empty step onto the undo stack.
  */
 export async function transferDocument(view: EditorView, opts: TransferOptions): Promise<boolean> {
-  const before = view.state.doc.toString();
+  const before = runtime.textOf(view);
   const copied = await transferHeadings(before, opts);
   if (!copied) return false;
   if (copied.text === before) {

@@ -62,6 +62,11 @@ export function setLayerContext(f: (v: EditorView | null | undefined) => LayerCo
 }
 
 /** The document text as it stands right now. */
+/** The text of a given view, flattened by the one memoised reader. */
+export function textOf(of: EditorView): string {
+  return docTextOf(of.state.doc);
+}
+
 export function docText(): string {
   return view ? docTextOf(view.state.doc) : "";
 }

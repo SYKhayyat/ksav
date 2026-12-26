@@ -14,8 +14,12 @@
 //   - commands: the same frames in order, by name and context.
 //
 // Offsets are not compared: the round trip may move text, and that is the
-// importer's business (`roundtrip.mjs`). Incremental edits are compared against
-// a fresh parse by `engine/tests/note_oracle.rs`.
+// importer's business (`roundtrip.mjs`). The prose outside the notes is
+// compared, though: after #442 an uncited `[fn:N]` definition comes back as a
+// note at the end of the document, so the notes alone can still match when the
+// note references have been written into the sentence and the definitions are
+// all that is left. Incremental edits are compared against a fresh parse by
+// `engine/tests/note_oracle.rs`.
 //
 // A rule that fails is listed in `expected.mjs` under its issue, or it is red.
 //
@@ -30,6 +34,7 @@ import { judge } from "./expected.mjs";
 import { corpus } from "./corpus.mjs";
 import { engineServer } from "./engine.mjs";
 import { formatsFor } from "./formats.mjs";
+import { outsideNotes } from "./roundtrip.mjs";
 
 const FILTER = process.argv[2] ?? "";
 const REQUIRED = !!process.env.KSAV_REQUIRE_ENGINE;
@@ -89,7 +94,13 @@ try {
       const [f1, f2] = [await framesOf(first), await framesOf(second)];
       if (n1.length + f1.length > 0) measured++;
       const dn = parting(n1, n2);
-      record(`understood · ${doc.name} · the same notes after a round trip`, !dn, dn);
+      // The note objects can survive while their words are also written into
+      // the sentence: the round trip would then have the same notes at the end
+      // and note prose where the references were. The prose outside the notes
+      // has to be the same before and after.
+      const prose = [outsideNotes(first), outsideNotes(second)];
+      const doutside = prose[0] === prose[1] ? "" : `the prose outside the notes changed at ${prose[0].slice(0, 80)} against ${prose[1].slice(0, 80)}`;
+      record(`understood · ${doc.name} · the same notes after a round trip`, !dn && !doutside, dn || doutside);
       const df = parting(f1, f2);
       record(`understood · ${doc.name} · the same commands after a round trip`, !df, df);
     } catch (e) {

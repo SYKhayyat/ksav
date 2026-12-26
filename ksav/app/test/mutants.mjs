@@ -107,7 +107,6 @@ if (process.argv.includes("--apart") && !process.env.KSAV_MUTANT_APART) {
  * the README floor moved: a prose-count fence one level down from the ones the
  * documentation test sweeps. The claim is found where it is written.
  */
-const KSAV_README = readFileSync(path.join(APP, "..", "README.md"), "utf8");
 const ROOT_README = readFileSync(path.join(APP, "..", "..", "README.md"), "utf8");
 function doubledClaim(text, fact, unit) {
   const re = new RegExp(`(\\d{1,3}(?:,\\d{3})+|\\d+)(\\*{0,2}<!--=${fact}-->)( ${unit})?`, "u");
@@ -117,7 +116,6 @@ function doubledClaim(text, fact, unit) {
   const shown = m[1].includes(",") ? (n * 2).toLocaleString("en-US") : String(n * 2);
   return { from: m[0], to: m[0].replace(m[1], shown) };
 }
-const DOC_FLOOR = doubledClaim(KSAV_README, "engineBinaries", "binaries");
 const DOC_MARKED = doubledClaim(ROOT_README, "bindings", "bindings");
 
 /**
@@ -131,13 +129,6 @@ const DOC_MARKED = doubledClaim(ROOT_README, "bindings", "bindings");
  * that is the sentence that decides whether the mutant is worth keeping.
  */
 const MUTANTS = [
-  {
-    id: "documentation-floor-above-the-tree",
-    fence: "documentation",
-    why: "a test count in the README is raised past what the tree measures, and the count floor fence does not go red",
-    run: ["node", "test/run.mjs", "documentation"],
-    steps: [{ replace: "../README.md", from: DOC_FLOOR.from, to: DOC_FLOOR.to }],
-  },
   {
     id: "documentation-marked-count-disagrees",
     fence: "documentation",

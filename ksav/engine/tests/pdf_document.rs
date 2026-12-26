@@ -402,3 +402,66 @@ fn a_note_in_its_place_is_not_warned_about() {
         "a normal note was warned about: {warned:?}"
     );
 }
+
+/// PDF/A requires the document date. Without one, every PDF/A export fails
+/// with `missing document date` and the writer gets no file at all.
+#[test]
+fn a_pdf_a_export_has_a_date_and_produces_a_file() {
+    let cfg = DocConfig {
+        pdf_standard: "a-2b".into(),
+        title: "ספר הבדיקה".into(),
+        author: "המחבר".into(),
+        ..Default::default()
+    };
+    let out = compile("שלום עולם\n", &cfg);
+    let bytes = out.pdf.unwrap_or_else(|| {
+        panic!(
+            "a PDF/A export with a title and an author produced no file: {:?}",
+            out.diagnostics
+        )
+    });
+    assert!(
+        has(&bytes, "/CreationDate") || has(&bytes, "CreateDate"),
+        "a PDF/A file carries no creation date"
+    );
+}
+
+/// Count occurrences of a byte needle in the PDF.
+fn count(bytes: &[u8], needle: &str) -> usize {
+    if needle.is_empty() {
+        return 0;
+    }
+    bytes
+        .windows(needle.len())
+        .filter(|w| *w == needle.as_bytes())
+        .count()
+}
+
+/// The table of contents prints the headings once; each of its entries must
+/// also be a link, or the contents page in the exported PDF is a dead list.
+#[test]
+fn the_table_of_contents_entries_are_clickable_links_in_the_pdf() {
+    let body = "#תוכן()\n\n#כותרת1[פרק ראשון]\nטקסט.\n\n#כותרת2[סעיף משנה]\nעוד טקסט.\n";
+    let bytes = compile_pdf(body, &DocConfig::default());
+    let links = count(&bytes, "/Subtype/Link");
+    assert!(
+        links >= 2,
+        "the contents entries are not clickable: {links} link annotation(s) in the PDF"
+    );
+}
+
+/// A large pointed document puts a mark glyph at a non-zero advance in the
+/// font, and Typst then maps that mark glyph and its base glyph to the same
+/// cluster in `/ToUnicode`. The cluster copies twice unless the CMap keeps a
+/// single carrier per cluster.
+#[test]
+fn a_large_pointed_document_carries_each_cluster_once_in_the_cmap() {
+    let pasuk = "בְּרֵאשִׁ֖ית בָּרָ֣א אֱלֹהִ֑ים אֶת־הַשָּׁמַיִם וְאֵת הָאָרֶץ׃";
+    let body = format!("{}\n", pasuk.repeat(64));
+    let bytes = compile_pdf(&body, &DocConfig::default());
+    assert_eq!(
+        ksav_engine::pdftext::duplicate_cluster_glyphs(&bytes),
+        0,
+        "a pointed cluster is mapped by more than one glyph in a large document"
+    );
+}

@@ -33,7 +33,6 @@ import {
   CLAIMS,
   LOGS,
   RUNTIME,
-  FLOORS,
   claimNumber,
   claimHolds,
   group,
@@ -106,24 +105,9 @@ export async function run() {
       ok(`${file} says "${want}"`, says(body, want));
     }
 
-    // #427: a test count is a floor. Passing it stays green (adding a test is
-    // not a documentation failure that only CI's browser job can see), while
-    // dropping below it is red.
-    ok(
-      "a test count floor holds when the suite grows past it",
-      claimHolds("appAssertions", FLOORS.appAssertions, FLOORS.appAssertions + 1),
-    );
-    ok(
-      "…and goes red when the suite falls below it",
-      !claimHolds("appAssertions", FLOORS.appAssertions, FLOORS.appAssertions - 1),
-    );
     ok(
       "an exact count still demands equality",
       claimHolds("commands", 124, 124) && !claimHolds("commands", 124, 125),
-    );
-    ok(
-      "the README spells the test counts as floors",
-      /^more than /.test(CLAIMS.find(([, f]) => f === "engineTests")[2](FLOORS.engineTests)),
     );
 
     // And a claim is found across a line break, because the pages this sweep
@@ -247,11 +231,6 @@ export async function run() {
       [["headingLevels", 9]],
     );
     check(
-      "…and writes a floor at the floor, not at a number only a run knows",
-      rewriteMarkedCounts("more than 1,300<!--=engineTests--> tests", {}).text,
-      `more than ${group(FLOORS.engineTests)}<!--=engineTests--> tests`,
-    );
-    check(
       "…and leaves a marker naming no fact alone, so the page above fails loudly",
       rewriteMarkedCounts("999<!--=notAFact--> things", {}).missing,
       ["notAFact"],
@@ -262,12 +241,6 @@ export async function run() {
     );
   }
 
-  // The two nouns whose counts only a finished run knows are still swept for, so
-  // a *wrong* one is caught here even though the right one is checked elsewhere.
-  ok(
-    "the runtime facts are claimed somewhere, so `run.mjs` has something to check",
-    RUNTIME.every((f) => CLAIMS.some(([, name]) => name === f)),
-  );
 
   // -------------------------------------------------------------- the links
   //

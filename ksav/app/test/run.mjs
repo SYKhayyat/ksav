@@ -239,79 +239,9 @@ if (silent.length) {
   console.log("  is false on this machine. Say what was absent, and fail on it.");
 }
 
-// ------------------------------------------- the two numbers only this knows
-//
-// `ksav/README.md` tells a developer what to expect from `npm test`, and told
-// them "389 assertions across 9 files" for as long as there were 2,723 across
-// 44. Every other counted claim is fenced by `documentation.test.mjs`, which
-// cannot fence these two: how many assertions the suite runs is knowable only
-// once it has run, and that file runs *inside* it. So the check lives where the
-// answer is, after the tally — and deliberately outside it, because an assertion
-// that counts itself is a number that can never settle.
-//
-// Skipped when something already failed: a red suite has a better thing to say.
-// Skipped on a filtered run too, and this is not a convenience — the numbers
-// describe *the whole suite*, and checking a partial tally against the
-// documentation would fail every single-file run and teach everybody to ignore
-// the one fence that catches a stale count.
-// **And not on a build with no engine in it.** Those five browser halves skip out
-// loud there — the ribbon is the registry's, and a wire bundle has no registry —
-// so the tally is short by exactly those assertions and *this* run cannot say what
-// the suite's size is. The same reason the filtered run one paragraph up is
-// exempt, one level down: the numbers describe the whole suite, and a partial
-// tally checked against the documentation fails on every build that is honestly
-// partial. `ci.yml`'s `editor` job builds `npx vite build` — the engine at the
-// other end of a wire, and no Rust toolchain in the job to put it inside the
-// bundle — so this is the ordinary case in CI, not an edge. The check happens in
-// `browser engine`, the one job whose `dist/` has an engine in it (#248).
-if (!fail && !broke && !silent.length && !FILTER.length && !engineInBundle()) {
-  const { group } = await import(pathToFileURL(path.join(HERE, "docfacts.mjs")).href);
-  console.log(
-    `\n(no engine in app/dist, so the browser halves skipped: ${group(pass + fail)} assertions ` +
-      `across ${files.length} files ran. The README's test counts are floors (#427); the browser ` +
-      "engine job checks them against the whole suite.)",
-  );
-} else if (!fail && !broke && !silent.length && !FILTER.length) {
-  const { CLAIMS, RUNTIME, claimNumber, claimHolds, group, livingPages, numericClaimsIn, says, ROOT } = await import(
-    pathToFileURL(path.join(HERE, "docfacts.mjs")).href
-  );
-  const measured = { appAssertions: pass + fail, appTestFiles: files.length };
-  const wrong = [];
-  // Forward: each declared claim must be spelled with the number (or floor)
-  // this run measures.
-  for (const [file, factName, text] of CLAIMS) {
-    if (!RUNTIME.includes(factName)) continue;
-    const n = measured[factName];
-    const at = claimNumber(factName, n);
-    if (!claimHolds(factName, at, n)) wrong.push(`${factName} is ${group(n)}, below ${group(at)}`);
-    const want = text(at);
-    const body = await readFile(path.join(ROOT, file), "utf8");
-    if (!says(body, want)) wrong.push(`${file} does not say "${want}"`);
-  }
-  // Backward: and no living page may state a *different* one somewhere else.
-  // `documentation.test.mjs`'s sweep has to wave these two through — it cannot
-  // know what the right answer is — so the second sentence in `ksav/README.md`
-  // that quotes an assertion count is checked here or nowhere.
-  for (const file of livingPages()) {
-    const body = await readFile(path.join(ROOT, file), "utf8");
-    for (const c of numericClaimsIn(body)) {
-      // A noun can name more than one fact; only the runtime ones are this
-      // run's business, and a claim about any of them has to hold.
-      for (const f of c.facts) {
-        if (!RUNTIME.includes(f)) continue;
-        if (!claimHolds(f, c.number, measured[f])) {
-          wrong.push(`${file}: "${c.said}" — it was ${group(measured[f])}`);
-        }
-      }
-    }
-  }
-  if (wrong.length) {
-    console.log(`\n✗ the documentation disagrees with this run:`);
-    for (const w of wrong) console.log(`  ${w}`);
-    console.log(`  (${group(measured.appAssertions)} assertions across ${measured.appTestFiles} files)`);
-    process.exit(1);
-  }
-}
+// The tally is printed above by the runner itself; the documentation no longer
+// quotes a test count (#315), so there is no longer a number here to check
+// against prose.
 
 if (FILTER.length) {
   console.log(`(filtered to ${FILTER.join(" ")} — the documentation fence needs a full run)`);

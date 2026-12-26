@@ -244,19 +244,13 @@ function ciJobs() {
   return n;
 }
 
-/** The two facts only a finished run knows. `run.mjs` supplies them. */
-export const RUNTIME = ["appAssertions", "appTestFiles"];
+/** Facts only a finished run knows. None remain: the test counts were deleted
+ * from the prose (#315), so every claim here is measured from the tree. */
+export const RUNTIME = [];
 
-// Test counts are floors, not exact equality (#427). Adding a test must not
-// turn main red after a push, and an ordinary local run (without the engine in
-// `dist/`) cannot measure the exact browser-build tally anyway. A page says
-// "more than N" and the fence checks that the measurement still reaches N.
-export const FLOORS = {
-  appAssertions: 16_000,
-  appTestFiles: 200,
-  engineTests: 1_300,
-  engineBinaries: 100,
-};
+// Floors, for a fact a run cannot pin exactly. Empty since #315: the test
+// counts these used to cover are gone from the documentation.
+export const FLOORS = {};
 
 /** The number a claim is spelled with: its floor, or the measured value. */
 export function claimNumber(factName, measured) {
@@ -303,18 +297,8 @@ export function claimHolds(factName, stated, measured) {
 export const LOGS = {
   "decisions/": "The dated record — nine waves, audits and resolutions, each true on its date and never edited afterwards. See decisions/README.md.",
   "lamdan/": "Audit reports, each dated and kept verbatim so its fixes are legible beside it.",
-  // **One file, thirty-two days, appended and never edited** — the same
-  // lifecycle as the two directories above, and it was missing from this list
-  // only because its dates are in its body rather than in its name, which is
-  // what `logDate` had to learn to read. Without it the backward sweep treated
-  // a dated entry as a claim about today, and #81 landed on a red suite over a
-  // sentence that was true and must not be rewritten. See `logDate`.
-  "SESSION_LOG.md":
-    "The session log: one append-only file holding a dated entry per working session, each true on its date and never edited afterwards. Its counts are measurements of that day and are stale by definition.",
   "issue-notes.md":
     "The same lifecycle as the session log, and it was found by the same kind of red suite: a dated note saying *\"Current local fix restored `all 100 bindings`\"* is a **measurement of 27 August**, and the fence read it as a claim about today — which is #81's failure again, in the one file that was not in this list. Editing the number to 102 would make the fence green and the record a lie, and the note's own text says *\"Leave issue/PR state unchanged per request.\"* So the file is exempted for the reason the entry above gives: its dates are in its body rather than in its name.",
-  "HANDOFF.md":
-    "The working brief, and it is the session log's twin: a `## Current handoff — <date>` per sitting, appended and never edited, each recording what was done and the counts at the time. *\"Counts moved: 13,012 assertions across 130 files\"* under the 2026-10-28 entry is a **measurement of that day**, and the fence read it as a claim about today — #81's failure again. Rewriting the number to today's would make the fence green and the record a lie about a past sitting. Dated in its body rather than in its name, exactly like the two entries above.",
 };
 
 /** Does this exemption cover that page? A trailing `/` means the directory. */
@@ -408,10 +392,6 @@ export const CLAIMS = [
   ["ksav/README.md", "templates", (n) => `${n} templates (all compile)`],
   ["ksav/README.md", "noteDestinations", (n) => `all ${word(n)} destinations`],
   ["ksav/README.md", "ciJobs", (n) => `green across all ${word(n)} jobs`],
-  ["ksav/README.md", "appAssertions", (n) => `more than ${group(n)} assertions`],
-  ["ksav/README.md", "appTestFiles", (n) => `more than ${n} files`],
-  ["ksav/README.md", "engineTests", (n) => `more than ${group(n)} tests`],
-  ["ksav/README.md", "engineBinaries", (n) => `more than ${n} binaries`],
   // The one claim that carries a marker: `documents` is too common a noun to
   // fence, so the reverse sweep declines it and the marker is what closes the
   // gap. See `markedClaimsIn`.
@@ -507,9 +487,6 @@ export const NOUNS = [
   ["commands?", ["commands", "offered"]],
   ["bindings?", "bindings"],
   ["templates?", "templates"],
-  ["assertions?", "appAssertions"],
-  ["engine tests?", "engineTests"],
-  ["binaries", "engineBinaries"],
   ["Hebrew entries", "hebrewEntries"],
   // "documents" is deliberately **not** here, though `oracleDocuments` is a
   // measured fact with a declared claim. The word is too common to fence: it

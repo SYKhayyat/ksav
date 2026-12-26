@@ -1168,37 +1168,44 @@ fn arg_name(arg: &str) -> Option<&str> {
     }
 }
 
-struct Ref {
-    name: String,
-    from: usize,
-    to: usize,
-    name_from: usize,
-    name_to: usize,
-    kind: Option<String>,
-    rest: String,
-    lang: &'static str,
-    hash: bool,
+pub(crate) struct Ref {
+    pub(crate) name: String,
+    pub(crate) from: usize,
+    pub(crate) to: usize,
+    pub(crate) name_from: usize,
+    pub(crate) name_to: usize,
+    pub(crate) kind: Option<String>,
+    pub(crate) rest: String,
+    pub(crate) lang: &'static str,
+    pub(crate) hash: bool,
 }
 
-struct Def {
-    name: String,
-    from: usize,
-    to: usize,
-    name_from: usize,
-    name_to: usize,
-    body_from: usize,
-    body_to: usize,
-    lang: &'static str,
-    hash: bool,
+pub(crate) struct Def {
+    pub(crate) name: String,
+    pub(crate) from: usize,
+    pub(crate) to: usize,
+    pub(crate) name_from: usize,
+    pub(crate) name_to: usize,
+    pub(crate) body_from: usize,
+    pub(crate) body_to: usize,
+    pub(crate) lang: &'static str,
+    pub(crate) hash: bool,
 }
 
-struct Deferred {
-    refs: Vec<Ref>,
-    defs: Vec<Def>,
-    region: Option<(usize, usize, usize, usize)>,
+pub(crate) struct Deferred {
+    pub(crate) refs: Vec<Ref>,
+    pub(crate) defs: Vec<Def>,
+    pub(crate) region: Option<(usize, usize, usize, usize)>,
 }
 
-fn deferred_scan(text: &str, facts: &Facts, calls: &[Call]) -> Deferred {
+/// The deferred marker and body calls of a text, as the editing service reads them.
+pub(crate) fn deferred_of(text: &str) -> Deferred {
+    let facts = scan_bytes(text, false);
+    let cs = calls(text, &facts);
+    deferred_scan(text, &facts, &cs)
+}
+
+pub(crate) fn deferred_scan(text: &str, facts: &Facts, calls: &[Call]) -> Deferred {
     let closes: HashMap<usize, usize> = facts.closes.iter().copied().collect();
     let mut refs = Vec::new();
     let mut defs = Vec::new();
@@ -2756,6 +2763,7 @@ pub fn heading_edit_request(input: &str) -> Reply {
                         "nameTo": byte_to_utf16(text, h.name_to),
                         "argsFrom": h.args.map(|a| byte_to_utf16(text, a.0)),
                         "argsTo": h.args.map(|a| byte_to_utf16(text, a.1)),
+                        "sectionEnd": byte_to_utf16(text, section_end(text.len(), &facts, h, &hs)),
                     })
                 })
                 .collect();
@@ -3007,11 +3015,16 @@ fn json_span_text(
         }
         let ordinal = numbered.get(&(n.from, n.to)).copied().unwrap_or(0);
         let label = format!("{} {}", n.series, ordinal).trim().to_string();
+        let def = n.deferred.as_ref().and_then(|d| d.def.as_ref()).map(
+            |r| json!({ "from": byte_to_utf16(text, r.start), "to": byte_to_utf16(text, r.end) }),
+        );
         pieces.push(json!({
             "from": byte_to_utf16(text, n.body_from),
             "to": byte_to_utf16(text, n.body_to),
             "marker": byte_to_utf16(text, n.from),
+            "markerTo": byte_to_utf16(text, n.to),
             "label": label,
+            "def": def,
         }));
         last = Some((n.body_from, n.body_to));
     }
@@ -3431,6 +3444,8 @@ pub fn styles_request(input: &str) -> Reply {
             } else if !n.chars().next().is_some_and(is_name_start_c) || name_end_s(n, 0) != n.len()
             {
                 Some("styleNameBad")
+            } else if RESERVED_STYLE_NAMES.contains(&n) {
+                Some("styleNameReserved")
             } else if taken.contains(&n) {
                 Some("styleNameTaken")
             } else {
@@ -3441,6 +3456,14 @@ pub fn styles_request(input: &str) -> Reply {
         other => Reply::fail(format!("styles: unknown operation {other}")),
     }
 }
+
+/// Typst's keywords, which have the shape of an identifier and cannot be bound
+/// by `let`. A style named one of these compiles nowhere, and `_` is a discard
+/// pattern rather than a name.
+const RESERVED_STYLE_NAMES: &[&str] = &[
+    "_", "as", "auto", "break", "continue", "context", "else", "false", "for", "if", "import",
+    "in", "include", "let", "none", "not", "or", "and", "return", "set", "show", "true", "while",
+];
 
 /// A call's depth among the other calls, by counting enclosing ranges.
 fn c_depths(calls: &[Call], c: &Call) -> usize {
@@ -4285,6 +4308,12 @@ mod tests {
         let req = json!({"text": text, "op": "name-error", "name": "דבר", "taken": ["דבר"]});
         let answer = value(styles_request(&req.to_string()));
         assert_eq!(answer["error"], "styleNameTaken");
+        let req = json!({"text": text, "op": "name-error", "name": "let", "taken": []});
+        let answer = value(styles_request(&req.to_string()));
+        assert_eq!(answer["error"], "styleNameReserved");
+        let req = json!({"text": text, "op": "name-error", "name": "letter", "taken": []});
+        let answer = value(styles_request(&req.to_string()));
+        assert_eq!(answer["error"], Value::Null);
     }
 
     #[test]

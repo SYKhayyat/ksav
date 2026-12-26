@@ -153,23 +153,27 @@ export function openNewStyle() {
     ],
     () => {
       const name = nameInput.value.trim();
-      const bad = styles.styleNameError(name, takenStyleNames());
-      if (bad) {
-        setStatus(t(bad), "warn");
-        updateContextBar();
-        return;
-      }
-      // **The use first, then the definition**, and the order is the whole of
-      // it. `defineCustomStyle` writes at the top of the document, so doing it
-      // first moves every offset underneath — including the paragraph the style
-      // is being made *for*. Driven the other way round once, and it wrapped the
-      // `#let` it had just written together with the rest of the page, into a
-      // document that did not compile. Applying first leaves the second dispatch
-      // a plain insertion above the caret, which CodeMirror maps for us.
-      if (!applyCustomStyle(name)) return;
-      editDoc(styles.defineCustomStyle(docTextNow(), name, pending, docLang()));
-      scheduleCompile();
-      setStatus(tf("styleCreated", name), "ok");
+      void (async () => {
+        const bad = await styles.styleNameErrorNow(name, takenStyleNames());
+        if (bad) {
+          setStatus(t(bad), "warn");
+          updateContextBar();
+          return;
+        }
+        // **The use first, then the definition**, and the order is the whole of
+        // it. `defineCustomStyle` writes at the top of the document, so doing it
+        // first moves every offset underneath — including the paragraph the style
+        // is being made *for*. Driven the other way round once, and it wrapped the
+        // `#let` it had just written together with the rest of the page, into a
+        // document that did not compile. Applying first leaves the second dispatch
+        // a plain insertion above the caret, which CodeMirror maps for us.
+        if (!applyCustomStyle(name)) return;
+        const doc = docTextNow();
+        const existing = await styles.customStylesNow(doc);
+        editDoc(styles.defineCustomStyle(doc, name, pending, docLang(), existing));
+        scheduleCompile();
+        setStatus(tf("styleCreated", name), "ok");
+      })();
     },
     t("createAction"),
   );
@@ -193,10 +197,12 @@ export function openStyleEditor(name: string) {
         // one is about to use, and holding the stale range is how a panel
         // corrupts the very line it is editing.
         const doc = docTextOf(runtime.view.state.doc);
-        const now = styles.findCustomStyle(doc, name);
-        if (!now) return;
-        editDoc(styles.setCustomStyleArgs(doc, now, { [k]: v }));
-        scheduleCompile();
+        void styles.customStylesNow(doc).then((all) => {
+          const now = all.find((s) => s.name === name);
+          if (!now) return;
+          editDoc(styles.setCustomStyleArgs(doc, now, { [k]: v }));
+          scheduleCompile();
+        });
       },
     ),
     () => {},

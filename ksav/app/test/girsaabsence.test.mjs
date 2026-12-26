@@ -27,7 +27,7 @@ import { fileURLToPath } from "node:url";
 import * as runtime from "../.tmp-test/runtime.mjs";
 import { fakeView } from "./harness.mjs";
 import { t, setLang } from "../.tmp-test/i18n.mjs";
-import { linkifySelection, refreshSources, askForMekor } from "../.tmp-test/girsa.mjs";
+import { linkifySelection, refreshSources, askForMekor, dropIntoGirsa } from "../.tmp-test/girsa.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const source = () => readFileSync(join(HERE, "../src/girsa.ts"), "utf8");
@@ -121,6 +121,42 @@ export async function run() {
     ok("…and the writer is told something", chrome.status().length > 0, chrome.status());
     check("…and the prose survives that too", runtime.view.state.doc.toString(), prose);
     check("…and it is an error, not a success", chrome.statusClass(), "err");
+
+    // ---------------------------------- a search Girsa never opened is not "opened"
+    //
+    // `dropIntoGirsa` awaited the service inside a bare `.catch(() => {})` and
+    // then printed *Opened the search in Girsa* regardless, so a refusal (Girsa
+    // closed, wrong version) was reported as its opposite. The other routes to
+    // Girsa answer through `troubleSaid`; this one now does too.
+    {
+      const refusing = {
+        ...unreachable,
+        async searchInGirsa() {
+          throw Object.assign(new Error("refused"), { code: "post-unreachable" });
+        },
+      };
+      runtime.setBackend(refusing);
+      chrome.clear();
+      await dropIntoGirsa("שולחן ערוך");
+      check(
+        "a search Girsa refused is an error, not a success",
+        chrome.statusClass(),
+        "err",
+      );
+      ok(
+        "…and the sentence is not the \"opened\" one",
+        chrome.status().length > 0 && chrome.status() !== t("openedInGirsa"),
+        chrome.status(),
+      );
+      const opened = {
+        ...unreachable,
+        async searchInGirsa() {},
+      };
+      runtime.setBackend(opened);
+      chrome.clear();
+      await dropIntoGirsa("שולחן ערוך");
+      check("a search Girsa did open says so", chrome.status(), t("openedInGirsa"));
+    }
 
     // ------------------------------------------- desktop is pushed, not polled
     {

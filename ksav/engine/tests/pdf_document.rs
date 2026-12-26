@@ -450,3 +450,18 @@ fn the_table_of_contents_entries_are_clickable_links_in_the_pdf() {
     );
 }
 
+/// A large pointed document puts a mark glyph at a non-zero advance in the
+/// font, and Typst then maps that mark glyph and its base glyph to the same
+/// cluster in `/ToUnicode`. The cluster copies twice unless the CMap keeps a
+/// single carrier per cluster.
+#[test]
+fn a_large_pointed_document_carries_each_cluster_once_in_the_cmap() {
+    let pasuk = "בְּרֵאשִׁ֖ית בָּרָ֣א אֱלֹהִ֑ים אֶת־הַשָּׁמַיִם וְאֵת הָאָרֶץ׃";
+    let body = format!("{}\n", pasuk.repeat(64));
+    let bytes = compile_pdf(&body, &DocConfig::default());
+    assert_eq!(
+        ksav_engine::pdftext::duplicate_cluster_glyphs(&bytes),
+        0,
+        "a pointed cluster is mapped by more than one glyph in a large document"
+    );
+}

@@ -865,6 +865,44 @@ fn rewrite_cmap(cmap: &str, widths: &Widths) -> Option<String> {
                 any = true;
             }
         }
+        // A mark can have a positive advance too: in a large pointed document
+        // Typst gives the holam its own width, and both the base glyph and the
+        // mark glyph then map to the whole cluster (`לֹ`). A multi-character
+        // cluster is one word, not two glyphs that happen to coincide, so keep
+        // a single carrier — the widest glyph, which is the base letter. Only
+        // the duplicates with a positive width are left to settle here; the
+        // zero-width marks above already went.
+        let mut widest: HashMap<&str, (usize, f64)> = HashMap::new();
+        for (i, (key, value)) in entries.iter().enumerate() {
+            if drop[i] || cluster_chars(value) <= 1 {
+                continue;
+            }
+            let width = hex_glyph(key).map_or(0.0, |g| widths.width(g));
+            match widest.get(value.as_str()) {
+                Some(&(_, best)) if best >= width => {}
+                _ => {
+                    widest.insert(value.as_str(), (i, width));
+                }
+            }
+        }
+        for (value, (keep, _)) in widest {
+            let mut kept = false;
+            for (i, (_, v)) in entries.iter().enumerate() {
+                if drop[i] || v.as_str() != value {
+                    continue;
+                }
+                if i == keep {
+                    kept = true;
+                } else {
+                    drop[i] = true;
+                    any = true;
+                }
+            }
+            // If somehow nothing was kept, do not leave the value dropped.
+            if !kept {
+                drop[keep] = false;
+            }
+        }
     }
     if !any {
         return None;
@@ -1513,4 +1551,34 @@ fn rewrite_content(content: &[u8], fonts: &HashMap<String, FontWidths>) -> Optio
     }
     out.extend_from_slice(&content[at..]);
     Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A cluster mapped by two glyphs of one font — the base and a mark with a
+    /// positive advance — must keep one carrier, the wider (base) glyph.
+    #[test]
+    fn a_positive_width_mark_glyph_does_not_repeat_a_cluster_in_the_cmap() {
+        let cmap = "%!PS
+1 begincodespacerange
+<0000> <FFFF>
+endcodespacerange
+2 beginbfchar
+<0017> <05DC05B9>
+<0018> <05DC05B9>
+endbfchar
+endcmap
+";
+        let mut widths = Widths {
+            default: 0.0,
+            map: BTreeMap::new(),
+        };
+        widths.map.insert(0x17, 530.0);
+        widths.map.insert(0x18, 275.0);
+        let out = rewrite_cmap(cmap, &widths).expect("the repeat was not dropped");
+        assert!(out.contains("<0017> <05DC05B9>"), "{out}");
+        assert!(!out.contains("<0018> <05DC05B9>"), "{out}");
+    }
 }

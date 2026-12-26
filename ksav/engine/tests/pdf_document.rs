@@ -402,3 +402,27 @@ fn a_note_in_its_place_is_not_warned_about() {
         "a normal note was warned about: {warned:?}"
     );
 }
+
+/// PDF/A requires the document date. Without one, every PDF/A export fails
+/// with `missing document date` and the writer gets no file at all.
+#[test]
+fn a_pdf_a_export_has_a_date_and_produces_a_file() {
+    let cfg = DocConfig {
+        pdf_standard: "a-2b".into(),
+        title: "ספר הבדיקה".into(),
+        author: "המחבר".into(),
+        ..Default::default()
+    };
+    let out = compile("שלום עולם\n", &cfg);
+    let bytes = out.pdf.unwrap_or_else(|| {
+        panic!(
+            "a PDF/A export with a title and an author produced no file: {:?}",
+            out.diagnostics
+        )
+    });
+    assert!(
+        has(&bytes, "/CreationDate") || has(&bytes, "CreateDate"),
+        "a PDF/A file carries no creation date"
+    );
+}
+

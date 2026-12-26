@@ -7607,6 +7607,9 @@
       title: if כותרת_מסמך != none { כותרת_מסמך } else { auto },
       author: if מחבר != none { (מחבר,) } else { () },
       keywords: מילות_מפתח,
+      // PDF/A refuses a document with no date (`missing document date`),
+      // and a PDF without one tells a reader nothing about when it was made.
+      date: datetime.today(),
     )
   }
   // The grid, decided once and read by every size in the sefer. `set` inside an

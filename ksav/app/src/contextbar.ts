@@ -345,5 +345,19 @@ function drawContextBar() {
 // reads as "not enabled" until the ask lands. The strip is redrawn when an
 // answer does land, so the control is never left grey because its answer was
 // still on its way — the one visible cost of asking instead of computing.
-onEditAnswer(() => updateContextBar());
+//
+// An answer landing is not a keystroke: the quiet beat below is there to gather
+// a burst of typing into one draw, and putting an answer behind it as well
+// made the strip wait a quarter of a second for each question it had already
+// sent — a caret move that reads `near` and then `at` a position further in
+// took three beats, and showed the previous caret's actions for all of them.
+function redrawOnAnswer(): void {
+  if (typeof window === "undefined") return;
+  if (contextTimer !== undefined) {
+    window.clearTimeout(contextTimer);
+    contextTimer = undefined;
+  }
+  drawContextBar();
+}
+onEditAnswer(redrawOnAnswer);
 runtime.onContextBar(updateContextBar);

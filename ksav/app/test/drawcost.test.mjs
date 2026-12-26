@@ -493,7 +493,12 @@ export async function run() {
       const misses = scanMissCount();
       const chip = drawn[0].widget;
       const had = globalThis.document;
-      globalThis.document = { createElement: (tag) => ({ tag }) };
+      // A stand-in document, as complete as a chip's drawing needs and no more.
+      // `getElementById` answers nothing rather than not existing: the chip's
+      // answer redraws surfaces on the editing shelf (`onEditAnswer`), and one
+      // of them asks whether its panel is open — without this the redraw threw
+      // `document.getElementById is not a function` into the test's log.
+      globalThis.document = { createElement: (tag) => ({ tag }), getElementById: () => null };
       try {
         const before = words.asked.length;
         const shown = chip.toDOM();

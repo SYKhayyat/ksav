@@ -43,21 +43,35 @@ export interface WorkerRequest {
 
 export type WorkerResponse =
   | { id: number; ok: true; output: string }
-  | { id: number; ok: false; error: string };
+  // `fatal` says the wasm module trapped and is now poisoned: the host must
+  // throw this worker away rather than send the next call to it.
+  | { id: number; ok: false; error: string; fatal?: true };
 
 // The module is ~23 MB, so instantiation is started at load and awaited per
 // call rather than repeated: the first compile pays for it, the rest do not.
 const ready = initWasm({ module_or_path: wasmUrl });
 
+// Set once a call traps. A Rust panic aborts the wasm module and leaves its
+// linear memory and globals in an unknown state; every later call on the same
+// instance would fail too. The host answers a `fatal` reply by terminating
+// this worker, and the next call spawns a fresh one with a clean module.
+let poisoned = false;
+
 self.onmessage = async (e: MessageEvent<WorkerRequest>) => {
   const { id, call, input } = e.data;
   const reply = (r: WorkerResponse) => (self as unknown as Worker).postMessage(r);
+  if (poisoned) {
+    reply({ id, ok: false, error: "engine worker is restarting", fatal: true });
+    return;
+  }
   try {
     await ready;
     reply({ id, ok: true, output: engine.ksav_call(call, input) });
   } catch (err) {
     // A panic inside the engine must come back as a rejected call, not as an
-    // unhandled worker error that leaves the page waiting forever.
-    reply({ id, ok: false, error: err instanceof Error ? err.message : String(err) });
+    // unhandled worker error that leaves the page waiting forever. The module
+    // cannot be used again after the trap, so this is fatal.
+    poisoned = true;
+    reply({ id, ok: false, error: err instanceof Error ? err.message : String(err), fatal: true });
   }
 };

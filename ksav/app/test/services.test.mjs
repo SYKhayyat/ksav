@@ -564,6 +564,67 @@ export async function run() {
     notOk("and no longer on the message", code.includes('message === "timeout"'));
   }
 
+  // ------------------------------------- a panic in the wasm engine is not fatal to the editor
+  //
+  // A Rust panic aborts the wasm instance and poisons it — every later call on
+  // the same module trapped with `unreachable`, so one bad document took every
+  // later export with it. The worker now marks the reply fatal; the host throws
+  // that worker away and tells the writer plainly, and the next request boots a
+  // fresh module.
+  {
+    const { ENGINE_CRASHED_MESSAGE } = await import("../.tmp-test/diagnostics.mjs");
+    const backend = new WasmBackend();
+    let terminated = false;
+    const first = {
+      onmessage: null,
+      onerror: null,
+      sent: null,
+      postMessage(m) {
+        this.sent = m;
+      },
+      terminate() {
+        terminated = true;
+      },
+    };
+    backend.attach(first);
+    const crashed = backend.call("words", "{}").catch((e) => e);
+    await settle();
+    const firstId = first.sent.id;
+    first.onmessage({ data: { id: firstId, ok: false, error: "unreachable", fatal: true } });
+    const err = await crashed;
+    check("a trapped call rejects with the plain sentence", err.message, ENGINE_CRASHED_MESSAGE);
+    check("the poisoned worker is terminated", terminated, true);
+    check("and forgotten so the next call boots a fresh one", backend.worker, null);
+
+    let spawned = 0;
+    const second = {
+      onmessage: null,
+      onerror: null,
+      sent: null,
+      postMessage(m) {
+        this.sent = m;
+      },
+      terminate() {},
+    };
+    backend.spawn = async () => {
+      spawned++;
+      return backend.attach(second);
+    };
+    const next = backend.call("words", "{}");
+    await settle();
+    check("the next request spawns a new worker", spawned, 1);
+    const secondId = second.sent.id;
+    second.onmessage({ data: { id: secondId, ok: true, output: "{}" } });
+    check("and works", await next, "{}");
+
+    // The worker side of the same contract: a trap is fatal, and a poisoned
+    // module takes no more calls.
+    const worker = await readFile(path.join(APP, "src", "wasm-worker.ts"), "utf8");
+    ok("the worker marks a trapped call fatal", worker.includes("fatal: true"));
+    ok("and stops taking calls on the poisoned module", worker.includes("poisoned"));
+    ok("the plain sentence names the restart", ENGINE_CRASHED_MESSAGE.includes("restarted"));
+  }
+
   // ----------------------------------------------- capabilities, not kind strings
   {
     const server = new HttpBackend();

@@ -26,6 +26,19 @@ import { GIRSA } from "./names";
  *  file are the same `io::Error` and two entirely different things to be told. */
 export type Doing = "compile" | "save_file" | "reach_girsa" | "linkify" | "general";
 
+/** What a writer is told when the browser engine trapped and was restarted.
+ *
+ *  A panic in the wasm engine is fatal to that module instance, not to the
+ *  document: the worker is discarded and the next request boots a fresh one. The
+ *  sentence names what happened and what to do, and the machine's own
+ *  `unreachable` stays in the details affordance. */
+export const ENGINE_CRASHED_MESSAGE =
+  "המנוע קרס עקב תקלה פנימית — הפעולה לא הושלמה, והמנוע הופעל מחדש; נסו שוב · " +
+  "the engine crashed because of an internal error — the action did not finish, and the engine was restarted; try again";
+
+const ENGINE_CRASHED_HE = "המנוע קרס עקב תקלה פנימית — הפעולה לא הושלמה, והמנוע הופעל מחדש; נסו שוב";
+const ENGINE_CRASHED_EN = "the engine crashed because of an internal error — the action did not finish, and the engine was restarted; try again";
+
 const DOING: Record<Doing, { he: string; en: string }> = {
   compile: { he: "ההידור", en: "the compile" },
   save_file: { he: "השמירה לקובץ", en: "saving to the file" },
@@ -70,6 +83,10 @@ const CODED: Record<string, { he: (d: { he: string }) => string; en: (d: { en: s
   },
   // Another window wrote this document after this one read it. The save is
   // refused rather than silently replacing the other window's text.
+  EngineCrashedError: {
+    he: () => ENGINE_CRASHED_HE,
+    en: () => ENGINE_CRASHED_EN,
+  },
   StorageConflictError: {
     he: () => "המסמך שונה בחלון אחר — העותק הזה לא נשמר; העתיקו אותו או טענו אותו מחדש",
     en: () =>

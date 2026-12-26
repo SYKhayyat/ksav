@@ -48,3 +48,36 @@ fn notes_of_a_heading_run_stay_with_their_headings() {
         }
     }
 }
+
+/// Ksav #386 follow-up: a sticky heading carrying a note long enough to fill
+/// the page used to loop forever on an empty region. Rolling the note entry
+/// back with the sticky group made the group taller, so the attached frame no
+/// longer fitted; the next region began on the same heading with the same
+/// height, and so on until the wasm engine ran out of memory and trapped.
+/// The heading has to stay on the page it already starts, and the body moves.
+#[test]
+fn a_sticky_heading_with_a_page_long_note_does_not_repeat_empty_pages() {
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    let line = "שורה של טקסט גוף כדי למלא את העמוד עד סופו.";
+    let mut body = String::new();
+    for _ in 0..20 {
+        body.push_str(line);
+        body.push_str("\n\n");
+    }
+    body.push_str("#כותרת2[כותרת#הערה[");
+    body.push_str(&"מילה ".repeat(3000));
+    body.push_str("]]\nטקסט גוף אחרי הכותרת.");
+
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let laid = probe::layout(&body, &DocConfig::default());
+        let _ = tx.send(laid.is_ok());
+    });
+    match rx.recv_timeout(Duration::from_secs(20)) {
+        Ok(true) => {}
+        Ok(false) => panic!("the document did not compile"),
+        Err(_) => panic!("a heading with a page-long note never finished laying out"),
+    }
+}

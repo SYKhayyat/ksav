@@ -12,7 +12,7 @@
 # corpus layers already hold are repeated here on purpose — a product word must
 # not depend on a setting somebody else chose.
 #
-# 2877 entries, no bands (nothing here is a corpus frequency).
+# 2881 entries, no bands (nothing here is a corpus frequency).
 אבל
 אבן
 אברהם
@@ -1132,6 +1132,7 @@
 ונוסעות
 ונחלקו
 ונסגרת
+ונסו
 ונשמר
 ונשמרות
 ונתנה
@@ -1448,6 +1449,7 @@
 לא
 לאורך
 לאותו
+לאחסון
 לאחר
 לאחרונה
 לאיבוד
@@ -1649,6 +1651,7 @@
 לצד
 לצורת
 לצמצם
+לצרף
 לקבוע
 לקבוצה
 לקבל
@@ -2421,6 +2424,7 @@
 צדדים
 צדדית
 צורך
+צורף
 צורת
 צטט
 ציון

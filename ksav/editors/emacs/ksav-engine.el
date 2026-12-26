@@ -448,8 +448,9 @@ arithmetic as the desktop application's status bar."
   "Ask the engine the linked-commentary service (#64, #68).
 
 REQUEST is an alist: `op' is one of \"base-order\", \"explicit-order\",
-\"sort\", \"note-plan\", \"write-declaration\" or \"transfer-headings\", with `base' (the base text,
-or a list of titles for an explicit order), `commentary' and optional
+\"sort\", \"note-plan\", \"write-declaration\" or \"transfer-headings\",
+with `base' (the base text, or a list of titles for an explicit
+order), `commentary' and optional
 `options' as the engine's `linked' service takes them.  The answer is the
 reference order of a base text, a commentary sorted into its base's order,
 the note flow when the two are laid side by side, or the base's headings

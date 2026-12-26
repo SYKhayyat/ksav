@@ -2473,9 +2473,9 @@ fn first_words(text: &str, n: usize) -> String {
     out
 }
 
-/// `noteflow`: where a note goes when it is hung, moved or split, and what
-/// deleting one takes with it — `at`, `scope`, `delete`, `delete-into`,
-/// `unwrap-range` and `para-in-note`.
+// `noteflow`: where a note goes when it is hung, moved or split, and what
+// deleting one takes with it — `at`, `scope`, `delete`, `delete-into`,
+// `unwrap-range`, `para-in-note` and the deferred pairs below.
 
 // ---------------------------------------------------------------- deferred pairs
 
@@ -2846,7 +2846,7 @@ fn inline_deferred_note(text: &str, pos: usize) -> Option<(String, usize)> {
     ];
     let mut out = text.to_string();
     let mut sorted = edits;
-    sorted.sort_by(|a, b| b.0.cmp(&a.0));
+    sorted.sort_by_key(|b| std::cmp::Reverse(b.0));
     for (from, to, insert) in sorted {
         out = format!("{}{}{}", &out[..from], insert, &out[to..]);
     }
@@ -2950,7 +2950,7 @@ fn inline_all_deferred(text: &str) -> (String, usize) {
     if moved == 0 {
         return (text.to_string(), 0);
     }
-    edits.sort_by(|a, b| b.0.cmp(&a.0));
+    edits.sort_by_key(|b| std::cmp::Reverse(b.0));
     let mut out = text.to_string();
     let mut last = usize::MAX;
     for (from, to, insert) in edits {
@@ -3166,7 +3166,7 @@ pub fn noteflow_request(input: &str) -> Reply {
                     let (out, moved) = inline_all_deferred(text);
                     Some((out, moved))
                 } else {
-                    inline_deferred_note(text, pos).map(|(out, caret)| (out, caret))
+                    inline_deferred_note(text, pos)
                 };
                 Reply::ok(match made {
                     Some((out, caret))

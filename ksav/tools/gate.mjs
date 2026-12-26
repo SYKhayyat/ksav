@@ -1220,7 +1220,18 @@ export const GROUP_NOTES = {
 };
 
 /** The flags, so that a typo is an error rather than a quietly weaker run. */
+// `--without=<id>` is a flag with a value, matched by prefix rather than by
+// equality, so it is not in this list; a bare `--without` is not a flag here.
 export const FLAGS = ["--release", "--require", "--deep", "--help", "-h"];
+
+/** The ids a `--without=` flag names, one flag or several (`--without=a,b`). */
+export function withoutFlag(args) {
+  return args
+    .filter((a) => a.startsWith("--without="))
+    .flatMap((a) => a.slice("--without=".length).split(","))
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
 
 /**
  * What `node tools/gate.mjs --help` prints.
@@ -1245,9 +1256,12 @@ export function usage() {
     "  node tools/gate.mjs [name …] --require   a check this shell cannot build is a failure",
     "  node tools/gate.mjs [name …] --release   the cargo checks that take it, with it",
     "  node tools/gate.mjs [name …] --deep      the whole population, not this push's rotation",
+    "  node tools/gate.mjs [name …] --without=<id>[,<id>…]   all of it but those checks",
     "",
-    "A name is a group (a kind of check) or a tree (a body of code). Naming a",
-    "tree runs every check about that tree, formatting included.",
+    "A name is a group (a kind of check), a tree (a body of code), or one check by",
+    "its id. Naming a tree runs every check about that tree, formatting included.",
+    "`--without=` takes checks out of the selection by id, so CI can run the long",
+    "ones in a job (or a matrix leg) of their own.",
     "",
     "groups:",
     ...GROUPS.map((g) => `  ${g.padEnd(8)} ${GROUP_NOTES[g] ?? ""}`.trimEnd()),
@@ -1264,8 +1278,8 @@ export function usage() {
 /** The trees, in the order they appear above. */
 export const TREES = [...new Set(CHECKS.map((c) => c.tree))];
 
-/** Every name the command line accepts. */
-export const NAMES = [...new Set([...GROUPS, ...TREES])];
+/** Every name the command line accepts: a group, a tree, or one check's id. */
+export const NAMES = [...new Set([...GROUPS, ...TREES, ...CHECKS.map((c) => c.id)])];
 
 /**
  * The checks a list of names asks for. No names means the whole gate.
@@ -1273,10 +1287,27 @@ export const NAMES = [...new Set([...GROUPS, ...TREES])];
  * A name matches on either axis, so `engine` is the engine group *and* the
  * engine tree. The union, never the intersection — the failure this replaces
  * was a selection that quietly returned less than the name promised.
+ *
+ * A check's own id is a name too. CI splits the browser rules across a matrix,
+ * and the unit it fans out on is one rule — asking for it by group would run
+ * the whole group on every leg and pay for the same checks six times.
  */
 export function select(names) {
   if (!names.length) return CHECKS;
-  return CHECKS.filter((c) => names.includes(c.group) || names.includes(c.tree));
+  return CHECKS.filter((c) => names.includes(c.group) || names.includes(c.tree) || names.includes(c.id));
+}
+
+/**
+ * The selection a run is left with: what its names chose, less `--without=`.
+ *
+ * An id in `without` that the names never chose is an error rather than a
+ * no-op — `--without=browser-doors` beside a name that does not reach it would
+ * read as "the long one is left out" while the long one still runs.
+ */
+export function without(chosen, ids) {
+  const unknown = ids.filter((id) => !CHECKS.some((c) => c.id === id));
+  const outer = ids.filter((id) => !unknown.includes(id) && !chosen.some((c) => c.id === id));
+  return { kept: chosen.filter((c) => !ids.includes(c.id)), unknown, outer };
 }
 
 /**
@@ -1433,7 +1464,7 @@ export function verdict(results, require, names = []) {
  * check with a need to some job that names its group with `--require`.
  */
 export function required(check, names) {
-  return !names.length || names.includes(check.group);
+  return !names.length || names.includes(check.group) || names.includes(check.id);
 }
 
 /**
@@ -1593,7 +1624,7 @@ function main() {
   // A flag this file does not have is a typo, and every one of them was silently
   // a *weaker* run: `--requird` skipped what it could not build instead of
   // failing, and `--releasee` quietly ran debug. Neither says anything.
-  const unknownFlag = args.filter((a) => a.startsWith("-") && !FLAGS.includes(a));
+  const unknownFlag = args.filter((a) => a.startsWith("-") && !FLAGS.includes(a) && !a.startsWith("--without="));
   if (unknownFlag.length) {
     console.error(`no such flag: ${unknownFlag.join(", ")}\n\nnode tools/gate.mjs --help`);
     process.exit(2);
@@ -1606,7 +1637,19 @@ function main() {
     process.exit(2);
   }
 
-  const chosen = select(wanted);
+  const less = without(select(wanted), withoutFlag(args));
+  if (less.unknown.length) {
+    console.error(`--without= names no check: ${less.unknown.join(", ")}\n\nnode tools/gate.mjs --help`);
+    process.exit(2);
+  }
+  if (less.outer.length) {
+    console.error(
+      `--without= names a check this run never chose: ${less.outer.join(", ")}` +
+        `\n  the names chosen here select: ${select(wanted).map((c) => c.id).join(" ")}`,
+    );
+    process.exit(2);
+  }
+  const chosen = less.kept;
   console.log(
     `${chosen.length} check${chosen.length === 1 ? "" : "s"}` +
       (wanted.length ? ` in ${wanted.join(", ")}` : "") +

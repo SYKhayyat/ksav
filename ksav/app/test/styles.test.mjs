@@ -106,6 +106,28 @@ export async function run() {
   }
 
   {
+    // A scalar says a value for every tier; editing one tier must not throw the
+    // scalar away for the tiers the edit does not mention.
+    const full = (v) => Array.from({ length: 9 }, () => v);
+    const sizeDefaults = ["1em", "0.9em", "0.82em", "0.76em", "0.72em", "0.7em", "0.7em", "0.7em", "0.7em"];
+    check(
+      "writing one tier of a scalar keeps the scalar for the other tiers",
+      styles.withTier("1.2em", 2, "1.5em", full("0.9em")),
+      "(1.2em, 1.5em, 1.2em, 1.2em, 1.2em, 1.2em, 1.2em, 1.2em, 1.2em)",
+    );
+    check(
+      "clearing a middle tier of a tuple restores its default without shifting later tiers",
+      styles.withoutTier("(1em, 1.2em, 0.8em)", 2, sizeDefaults),
+      "(1em, 0.9em, 0.8em)",
+    );
+    check(
+      "clearing a tier of a scalar keeps the scalar in every other tier",
+      styles.withoutTier("1.2em", 2, sizeDefaults),
+      "(1.2em, 0.9em, 1.2em, 1.2em, 1.2em, 1.2em, 1.2em, 1.2em, 1.2em)",
+    );
+  }
+
+  {
     // Round trip: write, read, get back what was written.
     let doc = "גוף";
     doc = styles.setStyleArgs(doc, "tables", { פסים: "true", מרווח: "10pt" });

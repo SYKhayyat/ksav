@@ -1320,14 +1320,26 @@ export function typstTuple(items: string[]): string {
  * writing tier 3 never silently restyles tier 2.
  */
 export function withTier(src: string | undefined, tier: number, value: string, fill: string[]): string {
-  const items = readTuple(src) ?? [];
+  const tuple = readTuple(src);
+  const scalar = tuple === null && isScalar(src) ? src!.trim() : null;
+  // A scalar applies to every tier. Turning it into a tuple to change one tier
+  // must keep saying the scalar's value for every tier the change does not
+  // mention, rather than dropping the other tiers to the shipped defaults.
+  const items = tuple ?? (scalar !== null ? Array.from({ length: Math.max(tier, fill.length) }, () => scalar) : []);
   while (items.length < tier) items.push(fill[items.length] ?? fill[fill.length - 1] ?? value);
   items[tier - 1] = value;
   return typstTuple(items);
 }
 
+/** Whether a tier argument is one value for every tier rather than a tuple. */
+function isScalar(src: string | undefined): boolean {
+  if (src === undefined) return false;
+  const t = src.trim();
+  return t.length > 0 && !t.startsWith("(");
+}
+
 /**
- * Drop one entry from a per-tier tuple.
+ * Clear one entry from a per-tier tuple.
  *
  * The other half of `withTier`, and it did not exist: the fixed-region panel
  * could grow the tuple and never shrink it, so a writer who turned on a fourth
@@ -1335,10 +1347,26 @@ export function withTier(src: string | undefined, tier: number, value: string, f
  * `null` when nothing is left, which is the caller's cue to remove the argument
  * entirely rather than write `()` — an empty tuple is not the same as no fixed
  * heights, and only one of the two means "each region takes what it needs".
+ *
+ * `fill` is given by a per-tier panel, which clears a tier by putting its shipped
+ * default back in that slot. Splicing it out would shift every later tier's
+ * value up one, silently restyling the tiers the writer did not touch.
  */
-export function withoutTier(src: string | undefined, tier: number): string | null {
-  const items = readTuple(src) ?? [];
-  if (tier < 1 || tier > items.length) return items.length ? typstTuple(items) : null;
+export function withoutTier(src: string | undefined, tier: number, fill?: string[]): string | null {
+  const tuple = readTuple(src);
+  const scalar = tuple === null && isScalar(src) ? src!.trim() : null;
+  const items =
+    tuple ??
+    (scalar !== null
+      ? Array.from({ length: Math.max(tier, fill?.length ?? tier) }, () => scalar)
+      : []);
+  if (tier < 1) return items.length ? typstTuple(items) : null;
+  if (fill) {
+    while (items.length < tier) items.push(fill[items.length] ?? fill[fill.length - 1] ?? "");
+    items[tier - 1] = fill[tier - 1] ?? fill[fill.length - 1] ?? "";
+    return typstTuple(items);
+  }
+  if (tier > items.length) return items.length ? typstTuple(items) : null;
   items.splice(tier - 1, 1);
   return items.length ? typstTuple(items) : null;
 }

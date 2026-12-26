@@ -12,7 +12,7 @@
 # corpus layers already hold are repeated here on purpose — a product word must
 # not depend on a setting somebody else chose.
 #
-# 2812 entries, no bands (nothing here is a corpus frequency).
+# 2818 entries, no bands (nothing here is a corpus frequency).
 אבל
 אבן
 אברהם
@@ -389,6 +389,7 @@
 דו
 דוא
 דוד
+דוח
 דוחה
 דולגו
 דולקים
@@ -934,6 +935,7 @@
 השתנו
 התא
 התאים
+התאימות
 התאם
 התאמה
 התאמות
@@ -1353,6 +1355,7 @@
 כיצירה
 כך
 ככללי
+ככתיבתו
 כל
 כלאחר
 כלול
@@ -1429,6 +1432,7 @@
 לאשתו
 לב
 לבודד
+לבורר
 לבחור
 לבחירתכם
 לבטל
@@ -1951,6 +1955,7 @@
 מקופל
 מקופלות
 מקור
+מקורב
 מקורו
 מקורות
 מקושר
@@ -2039,6 +2044,7 @@
 נבנה
 נגישות
 נגע
+נדחה
 נדחתה
 נדפס
 נדפסה

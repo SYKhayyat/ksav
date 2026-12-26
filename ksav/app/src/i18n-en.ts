@@ -998,6 +998,13 @@ export const EN: Dict = {
   "unprintable.stop": "Stop and say why",
   "unprintable.omit": "Leave it out and list it",
   engineNote: "The preview is always Typst. Export PDF prints with this engine; LuaLaTeX needs TeX Live on this machine.",
+  // The compatibility report under the engine picker (BACKENDS.md §2).
+  compatPortable: "Printed as written by {0}",
+  compatPortableNone: "No engine prints this document as written.",
+  compatClean: "{0} prints this document as written.",
+  compatRefused: "refused",
+  compatApproximate: "approximated",
+  compatGap: "line {0} · {1}: {2} — {3}",
   texBrowser: "LuaLaTeX runs in the installed app; a browser tab has no TeX to run. Export LaTeX source and build it yourself, or use the app.",
   texFound: "LuaLaTeX: {0} ({1})",
   texNone: "No LuaLaTeX was found on this machine.",

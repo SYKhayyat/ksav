@@ -160,6 +160,13 @@ const CALLS = [
   // The TeX PDF door is separate from `/build` because only it starts LuaLaTeX
   // or ConTeXt (#324); the same method chooses it by the document's engine.
   ["build-tex", (b) => b.build("שלום", { engine: "latex" }), { ok: true, engine: "latex", unprintable: "stop", report: [], files: [] }],
+  // The compatibility report (BACKENDS.md §2): what each engine prints of the
+  // document, with no engine run. Every target answers it.
+  [
+    "report",
+    (b) => b.report("שלום", {}),
+    { portable: ["typst", "latex", "context"], engines: { typst: [], latex: [], context: [] } },
+  ],
   // #482: a real Word package from the model, and the list of what Word has
   // no equivalent for.
   [

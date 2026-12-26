@@ -21,7 +21,7 @@ use std::sync::{Arc, Mutex};
 
 use base64::Engine as _;
 
-use crate::model::capability::{Report, Support};
+use crate::model::capability::{portable, Report, Support};
 use crate::model::Unprintable;
 use crate::model::{latex, Document, Engine};
 use crate::services::Reply;
@@ -179,6 +179,56 @@ fn report(doc: &Document, body: &str, engine: Engine) -> Vec<serde_json::Value> 
             }))
         })
         .collect()
+}
+
+/// `/report`: the compatibility report — which engines print the document as
+/// written, and what each refuses or approximates — without running an engine
+/// (BACKENDS.md §2).
+///
+/// This is the same table `/build` answers with, evaluated over the document
+/// for **every** engine rather than only the document's own, so the settings
+/// drawer can say what choosing another engine would cost before the writer
+/// chooses it. It lays nothing out and starts no process, so every target
+/// answers it, a browser tab included.
+///
+/// The answer is the gaps per engine in the same row shape `/build` uses
+/// (`kind`, `feature`, `detail`, `why`, `line`, `from`, `to`), and `portable`:
+/// the engines that refuse nothing.
+///
+/// A request that cannot be read is answered as malformed, exactly as `/build`
+/// answers it, through the one wire reader both share.
+pub fn report_request(input_json: &str) -> Reply {
+    let DocumentRequest {
+        v,
+        expanded,
+        cfg,
+        parts,
+    } = match read_document(input_json) {
+        Ok(d) => d,
+        Err(why) => return crate::wire::malformed_request(&why.he, &why.en),
+    };
+    let (assets, _missing, _refused) = crate::assets::Assets::from_request(&v);
+    let body: &str = &expanded.text;
+    let doc = Document::read_with_parts(body, &cfg, &assets, &parts);
+    // The keys are the engine setting's own spellings (`typst`, `latex`,
+    // `context`), the same ones `/build` answers `engine` with and the client
+    // types `Engine` as (BACKENDS.md Q1).
+    let key = |e: Engine| match serde_json::to_value(e) {
+        Ok(serde_json::Value::String(s)) => s,
+        _ => e.name().to_string(),
+    };
+    let mut engines = serde_json::Map::new();
+    for &engine in Engine::ALL {
+        engines.insert(
+            key(engine),
+            serde_json::Value::Array(report(&doc, body, engine)),
+        );
+    }
+    let portable: Vec<String> = portable(&doc.body).into_iter().map(key).collect();
+    Reply::ok(serde_json::json!({
+        "portable": portable,
+        "engines": serde_json::Value::Object(engines),
+    }))
 }
 
 pub fn build_request(input_json: &str) -> Reply {

@@ -1035,6 +1035,18 @@ export interface BuildGap {
 }
 
 /**
+ * `/report`'s answer: the compatibility report — what each engine prints of
+ * this document as written, and where it refuses or approximates
+ * (`BACKENDS.md` §2). `portable` names the engines that refuse nothing; the
+ * gaps under `engines` are the same rows `/build` reports for that engine.
+ * Nothing is laid out to answer it.
+ */
+export interface CompatAnswer {
+  portable: Engine[];
+  engines: Record<Engine, BuildGap[]>;
+}
+
+/**
  * `/build`'s answer: the document printed by its own engine. `report` is there
  * whether or not the build succeeded — it is the reason a stopped build stopped.
  */
@@ -1622,6 +1634,12 @@ export interface Backend {
    * wasm build answers with a sentence saying so.
    */
   build(body: string, cfg: DocConfig, assets?: RequestAssets, format?: "pdf" | "source"): Promise<BuildResult>;
+  /**
+   * The compatibility report: which engines print this document as written,
+   * and what each of the others refuses or approximates (`BACKENDS.md` §2).
+   * It runs no engine and lays nothing out, so every target answers it.
+   */
+  report(body: string, cfg: DocConfig, assets?: RequestAssets): Promise<CompatAnswer>;
   /**
    * The document as a real Word package (`.docx`), written from the model.
    * `warnings` names what Word has no equivalent for; its text is kept.

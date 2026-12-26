@@ -49,6 +49,7 @@ import * as runtime from "./runtime";
 import { pickFile } from "./dom";
 import { togglePanel, closePanel } from "./panels";
 import { texPanel } from "./texpanel";
+import { compatPanel } from "./compat";
 
 // # The wiring
 //
@@ -749,6 +750,7 @@ export function buildSettingsDrawer(): HTMLElement {
       ["omit", t("unprintable.omit")],
     ]),
     el("div", { class: "set-note" }, [t("engineNote")]),
+    compatPanel(),
     texPanel(),
     el("h3", { style: "margin-top:18px" }, [t("pdfTitle")]),
     textRow("docTitle", "title", ""),

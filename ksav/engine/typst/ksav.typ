@@ -72,6 +72,11 @@
   // next thing that takes a depth should get the same Hebrew for it.
   depth: "עומק",
   caption: "כיתוב", width: "רוחב", ratio: "יחס", amount: "מידה",
+  // Which margins the two-sided side-note wrapper reserves (`#עם_הערות_דו_צד`).
+  // Without a name here an English writer had to say `צדדים`, and its values
+  // (ימין / שמאל / שניהם) are compared against the fixed set, so the English
+  // spellings are in `_en_values` and `_val` is asked for them below.
+  sides: "צדדים",
   indent: "הזחה", body_indent: "הזחת_גוף", max_indent: "הזחה_מרבית", tight: "הידוק", marker: "סמן",
   // `start` is Typst's own name for it and always worked; there was no name for
   // it here, so a list could not begin at 0 without leaving the language.
@@ -9526,6 +9531,10 @@
 // it always did — outside the reserved column, which is what `_sn_has_column`
 // guards against.
 #let עם_הערות_דו_צד(עיקר, יחס: auto, צדדים: "שניהם") = {
+  // One value, said in Hebrew whichever language it arrived in: `right` and
+  // `left` are the values `_en_values` already names, and they used to fall
+  // through to the both-sides layout in silence.
+  let צדדים = _val(צדדים)
   if יחס != auto { _sn_cfg.update(c => { let d = c; d.insert("יחס", יחס); d }) }
   _sn_shape.update(s => (טורים: 2, צדדים: צדדים))
   context {

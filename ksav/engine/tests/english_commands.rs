@@ -890,3 +890,54 @@ fn an_entry_head_can_be_asked_for_in_english() {
         text(&he)
     );
 }
+
+/// Which margins the two-sided side-note wrapper reserves, named in English.
+///
+/// `#עם_הערות_דו_צד(צדדים: "שמאל")` is a layout choice, and it had no English
+/// name for either the parameter or its values: `sides:` was refused as an
+/// unknown parameter, and `צדדים: "right"` was accepted and then compared
+/// against the Hebrew literals, so it fell through to the both-sides layout in
+/// silence — two spellings that looked right and laid out the other thing.
+#[test]
+fn the_sides_of_a_two_sided_wrapper_are_named_in_english() {
+    let body = "Main text#הערת_ימין[right note] and more";
+    let he = render(
+        &format!("#עם_הערות_דו_צד(צדדים: \"ימין\")[{body}]"),
+        &ltr(),
+    );
+    let english = render(&format!("#twosided(sides: \"right\")[{body}]"), &ltr());
+    let value = render(&format!("#twosided(צדדים: \"right\")[{body}]"), &ltr());
+    assert_eq!(
+        text(&he),
+        text(&english),
+        "the English spelling lost the note or the body"
+    );
+    assert_eq!(
+        text(&he),
+        text(&value),
+        "an English value did not mean the Hebrew one"
+    );
+    let main_at = |runs: &[TextRun]| {
+        runs.iter()
+            .find(|r| r.text.contains("Main"))
+            .map(|r| (r.x * 10.0).round() as i64)
+    };
+    assert_eq!(
+        main_at(&he),
+        main_at(&english),
+        "the two spellings laid the body out in different places"
+    );
+    assert_eq!(
+        main_at(&he),
+        main_at(&value),
+        "the English value did not lay the body out as the Hebrew one did"
+    );
+    // And the one-sided layout is not the both-sides one: a value that was
+    // silently ignored would have cleared this too.
+    let both = render(&format!("#twosided[{body}]"), &ltr());
+    assert_ne!(
+        main_at(&he),
+        main_at(&both),
+        "reserving one side laid the body out exactly like reserving both"
+    );
+}

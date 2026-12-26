@@ -9460,7 +9460,14 @@
 // the paragraph spacing on both sides too, so the line after the block touched
 // the line before it (#424); a `place`d zero-height block takes no room in the
 // flow and leaves its neighbours' spacing alone.
-#let גופי_הערות(body) = place(block(height: 0pt, body))
+// In the reflowable export `place` is ignored, and with it the definitions — so
+// `#הערה_בשם` found no body and printed a red `?`, and the note's words left the
+// export (`article.ksav` writes its closing note this way). The definitions
+// themselves render nothing but their metadata, so in HTML the wrapper is just
+// its body.
+#let גופי_הערות(body) = context {
+  if target() == "html" { body } else { place(block(height: 0pt, body)) }
+}
 #let note_body = _en(גוף_הערה)
 #let note_named = _en(הערה_בשם)
 #let note_bodies = גופי_הערות

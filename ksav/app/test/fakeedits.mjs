@@ -30,6 +30,7 @@ export function stubEdits(handlers = {}) {
     insertEdit: {},
     brackets: {},
     headingEdit: {},
+    narrowing: {},
   };
   const services = {
     listEdit: (text, op, args) => ["listEdit", text, op, args ?? {}],
@@ -40,6 +41,7 @@ export function stubEdits(handlers = {}) {
     insertEdit: (text, op, args) => ["insertEdit", text, op, args ?? {}],
     brackets: (text, op, pos, mode) => ["brackets", text, op ?? "enclosing", { pos, mode }],
     headingEdit: (text, pos, op, args) => ["headingEdit", text, op ?? "promote", { pos, ...(args ?? {}) }],
+    narrowing: (text, op, args) => ["narrowing", text, op ?? "notes", args ?? {}],
   };
   const backend = { ...(was ?? {}) };
   for (const [name, unpack] of Object.entries(services)) {

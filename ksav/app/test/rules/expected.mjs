@@ -88,17 +88,15 @@ export const EXPECTED = [
   // ---- engines.mjs (#358) ----
 
   ...[
-    ["typst", "every note starts on its anchor's page or the next", 386, "6 of 116 placed notes print a page before their anchor"],
+    ["typst", "every note starts on its anchor's page or the next", 386, "1 of 116 placed notes prints a page before its anchor"],
   ].map(([engine, what, issue, why]) => ({
     id: `engines · biurim-tos · ${engine} · ${what}`,
     issue,
     why,
   })),
-  ...[["latex", 32], ["context", 34]].map(([engine, pages]) => ({
-    id: `engines · sikkum-basar-chalav · ${engine} · page count is within reach of Typst's`,
-    issue: 386,
-    why: `${pages} pages; Typst takes 72, most of them left part empty by headings that migrate`,
-  })),
+  // #386's heading-run fix took Typst from 70 pages to the TeX writers' own
+  // length, so the page-count entries for sikkum-basar-chalav's latex and
+  // context are gone: the rule now passes on its own.
   // ---- engines, the note apparatus and the numbering knob (#370) ----
   //
   // The first run of the placement rules found Typst, the reference, putting

@@ -34,22 +34,28 @@ export const ANSWER_FILE_DIALOG = () => {
  */
 export async function openWindow(app, { width = 1440, height = 900, lang = null, init = [] } = {}) {
   const context = await app.browser.newContext({ viewport: { width, height }, serviceWorkers: "block" });
-  await context.addInitScript(() => localStorage.setItem("ksav.onboarded", "1"));
-  if (lang) {
-    await context.addInitScript((l) => {
-      if (!localStorage.getItem("ksav.settings")) localStorage.setItem("ksav.settings", JSON.stringify({ lang: l }));
-    }, lang);
+  try {
+    await context.addInitScript(() => localStorage.setItem("ksav.onboarded", "1"));
+    if (lang) {
+      await context.addInitScript((l) => {
+        if (!localStorage.getItem("ksav.settings")) localStorage.setItem("ksav.settings", JSON.stringify({ lang: l }));
+      }, lang);
+    }
+    await context.addInitScript(ANSWER_FILE_DIALOG);
+    // `init`: scripts a rule needs in the page before the app's own run.
+    for (const script of init) await context.addInitScript(script);
+    const errors = [];
+    const page = await context.newPage();
+    page.on("pageerror", (e) => errors.push(String(e.message ?? e).split("\n")[0]));
+    page.on("dialog", (d) => void d.accept().catch(() => {}));
+    await page.goto(app.origin, { waitUntil: "networkidle" });
+    await page.waitForTimeout(1500);
+    return { context, page, errors, close: () => context.close().catch(() => {}) };
+  } catch (e) {
+    // A window that never opened must not keep its browser context alive.
+    await context.close().catch(() => {});
+    throw e;
   }
-  await context.addInitScript(ANSWER_FILE_DIALOG);
-  // `init`: scripts a rule needs in the page before the app's own run.
-  for (const script of init) await context.addInitScript(script);
-  const errors = [];
-  const page = await context.newPage();
-  page.on("pageerror", (e) => errors.push(String(e.message ?? e).split("\n")[0]));
-  page.on("dialog", (d) => void d.accept().catch(() => {}));
-  await page.goto(app.origin, { waitUntil: "networkidle" });
-  await page.waitForTimeout(1500);
-  return { context, page, errors, close: () => context.close().catch(() => {}) };
 }
 
 /** Pick an item of the File menu by its action id, unfolding the menu bar first. */

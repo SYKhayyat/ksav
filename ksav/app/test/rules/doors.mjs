@@ -120,10 +120,45 @@ const MENU = await (async () => {
 const IDS = reg.ids.filter((id) => reg.keys[id] && MENU[id]).filter((id) => !only.length || only.includes(id));
 console.log(`doors: ${IDS.length} commands with a key and a menu row`);
 
+/**
+ * Wait until what the window shows has stopped changing, not a fixed stopwatch:
+ * several commands are walked at once, and on a loaded machine the app's own
+ * work can still be finishing after a timeout that was long enough alone. Four
+ * unchanged reads in a row is the settle; the cap is only so a page that never
+ * stops changing still answers.
+ */
+async function settled(page) {
+  await page.waitForTimeout(300);
+  let last = await page.evaluate(LOOK);
+  let same = 0;
+  for (let i = 0; i < 50; i++) {
+    await page.waitForTimeout(100);
+    const now = await page.evaluate(LOOK);
+    if (JSON.stringify(now) === JSON.stringify(last)) {
+      if (++same >= 4) return now;
+    } else {
+      same = 0;
+      last = now;
+    }
+  }
+  return last;
+}
+
 /** A fresh window at the start, then one door, then what it left. */
 async function through(id, door) {
-  const { page, errors, close } = await openWindow(app);
+  let page, errors, close;
   try {
+    // A window that could not open is this door's refusal, not the walk's
+    // failure: with four commands in flight one `goto` can outwait its timeout,
+    // and rejecting here used to abort every other command still running.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        ({ page, errors, close } = await openWindow(app));
+        break;
+      } catch (e) {
+        if (attempt === 1) return { refused: String(e?.message ?? e).split("\n")[0] };
+      }
+    }
     await page.locator("section.source-pane .cm-content").first().click();
     await page.evaluate(([text, word]) => {
       const view = document.querySelector("section.source-pane .cm-content").cmView.rootView.view;
@@ -131,19 +166,18 @@ async function through(id, door) {
       view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text }, selection: { anchor: at, head: at + word.length } });
       view.focus();
     }, startOf(id));
-    await page.waitForTimeout(800);
+    await settled(page);
     if (door !== "nothing") {
       const done = await ROUTES[door](page, reg, id);
       if (!done) return { none: true };
       if (done.menu?.disabled) return { disabled: done.menu.disabled };
       if (!done.pressed) return { refused: done.menu?.under ?? "the click did not land" };
     }
-    await page.waitForTimeout(1000);
-    return { look: await page.evaluate(LOOK), errors: [...errors] };
+    return { look: await settled(page), errors: [...errors] };
   } catch (e) {
     return { refused: String(e?.message ?? e).split("\n")[0] };
   } finally {
-    await close();
+    await close?.();
   }
 }
 
@@ -209,7 +243,13 @@ async function walk(items, at, run) {
     for (;;) {
       const item = queue.shift();
       if (item === undefined) return;
-      await run(item);
+      try {
+        await run(item);
+      } catch (e) {
+        // One command's failure is that command's result; it must not reject
+        // the walk and close the windows the other workers are still reading.
+        record(`${item} · the walk of it failed`, false, String(e?.message ?? e).split("\n")[0]);
+      }
     }
   };
   await Promise.all(Array.from({ length: Math.min(at, queue.length) }, worker));

@@ -176,6 +176,17 @@ const TO_TOP = async () => {
     for (const c of chips) if (c.isConnected) c.click();
     await frames();
   }
+  // A pane narrowed to a section is view state, like zoom and folds, and a
+  // reload does not restore it; the narrowing a reload keeps is a box's scope
+  // (#414), which has no widen chip here. Both looks are taken widened to the
+  // whole document, so what is compared is the text and not which lines one
+  // view happened to show.
+  for (let i = 0; i < 20; i++) {
+    const chips = [...document.querySelectorAll('[data-narrow="on"]')];
+    if (!chips.length) break;
+    for (const b of chips) if (b.isConnected) b.click();
+    await frames();
+  }
   // Set again until it stays: on a long document CodeMirror's next measure can
   // put a pane back where its anchor was.
   const panes = [...document.querySelectorAll("[data-pane] .cm-scroller")];
@@ -371,7 +382,11 @@ async function walk(app, reg, { rand, exportRand, length, steps, stopAt, start =
       const handed = isExport(step) && door?.pressed ? await handedOver(page, savedBefore) : null;
       if (step !== "@reload") {
         await page.keyboard.press("Escape");
-        await page.waitForTimeout(100);
+        // Escape puts focus back in the editor. On a loaded machine the redraw
+        // a command caused can land after the key, so wait for the caret to be
+        // in a text box rather than reading a fixed 100 ms later; if it never
+        // returns, the rule still sees that.
+        await page.waitForFunction(() => !!document.activeElement?.closest(".cm-editor"), null, { timeout: 2000 }).catch(() => {});
       }
       if (step === "@reload") await page.evaluate(TO_TOP).catch(() => {});
       const after = await page.evaluate(SNAPSHOT).catch(() => before);

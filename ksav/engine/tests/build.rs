@@ -263,7 +263,6 @@ fn a_typst_build_answers_with_the_pdfs_pages_as_svg() {
 /// deadline at all.
 #[test]
 fn a_runaway_typst_export_is_abandoned_at_the_compile_deadline() {
-    std::env::set_var("KSAV_COMPILE_TIMEOUT_MS", "300");
     let svc = ksav_engine::services::find("build").expect("the build service exists");
     let body = json!({
         "body": "#for i in range(200000) [א ]",
@@ -291,7 +290,6 @@ fn a_runaway_typst_export_is_abandoned_at_the_compile_deadline() {
         "the deadline was 300 ms and the answer took {:?}",
         started.elapsed()
     );
-    std::env::remove_var("KSAV_COMPILE_TIMEOUT_MS");
     assert!(
         answer.contains("abandoned") || answer.contains("ננטש"),
         "a build that ran past its deadline says so: {answer}"

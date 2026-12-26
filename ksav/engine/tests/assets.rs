@@ -1046,7 +1046,9 @@ fn an_indent_block_keeps_its_words_in_html_export() {
         );
     }
     assert!(
-        !warnings.iter().any(|d| d.message.contains("pad was ignored")),
+        !warnings
+            .iter()
+            .any(|d| d.message.contains("pad was ignored")),
         "the export still reports pad as ignored: {warnings:?}"
     );
 
@@ -1080,7 +1082,9 @@ fn a_deferred_note_body_reaches_the_html_export() {
         "the note still prints its dangling ? mark: {html}"
     );
     assert!(
-        !warnings.iter().any(|d| d.message.contains("place was ignored")),
+        !warnings
+            .iter()
+            .any(|d| d.message.contains("place was ignored")),
         "the export still reports place as ignored: {warnings:?}"
     );
 }

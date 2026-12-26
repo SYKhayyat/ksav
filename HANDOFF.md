@@ -741,7 +741,7 @@ cd ksav/app && npm run accept
   `exec-path` rather than at a path you can pass, so the whole line is:
 
   ```sh
-  cd ksav/editors/emacs && PATH="$PWD/../../engine/target/release:$PATH"     KSAV_EMACS_LIVE=1 /c/msys64/mingw64/bin/emacs -Q --batch -L .     -l ksav-tests.el -f ert-run-tests-batch-and-exit
+  PATH="$PWD/ksav/engine/target/release:$PATH" KSAV_EMACS_LIVE=1 node ksav/tools/gate.mjs emacs
   ```
 
   Without the `PATH`, the sixteen live tests fail rather than skip — which is

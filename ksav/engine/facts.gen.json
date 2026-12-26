@@ -2924,6 +2924,13 @@
       "reach": "native"
     },
     {
+      "name": "report",
+      "method": "post",
+      "path": "/report",
+      "cost": "work",
+      "reach": "all"
+    },
+    {
       "name": "docx",
       "method": "post",
       "path": "/docx",

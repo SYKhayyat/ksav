@@ -24,6 +24,7 @@ import { isOp } from "./git";
 import type {
   AssembledSource,
   BuildResult,
+  CompatAnswer,
   AssembleOpts,
   Arrival,
   Backend,
@@ -301,6 +302,12 @@ abstract class ServiceClient {
     const service: ServiceName =
       format === "pdf" && (cfg.engine === "latex" || cfg.engine === "context") ? "build-tex" : "build";
     return this.ask(service, { body, ...cfg, ...assets, format });
+  }
+
+  /** The compatibility report: what each engine prints of this document as
+   *  written (`BACKENDS.md` §2). No engine runs and nothing is laid out. */
+  async report(body: string, cfg: DocConfig, assets = NO_ASSETS): Promise<CompatAnswer> {
+    return this.ask("report", { body, ...cfg, ...assets });
   }
 
   /** A real Word package written from the model (#482). */

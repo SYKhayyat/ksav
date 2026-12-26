@@ -1066,6 +1066,13 @@ export const HE: Dict = {
   "unprintable.stop": "לעצור ולומר מדוע",
   "unprintable.omit": "להשמיט ולפרט",
   engineNote: "התצוגה המקדימה היא תמיד Typst. ייצוא PDF מדפיס במנוע זה; LuaLaTeX דורש TeX Live במחשב.",
+  // דוח התאימות שמתחת לבורר המנוע (BACKENDS.md §2).
+  compatPortable: "נדפס ככתיבתו ב{0}",
+  compatPortableNone: "אף מנוע אינו מדפיס את המסמך הזה ככתיבתו.",
+  compatClean: "{0} מדפיס את המסמך הזה ככתיבתו.",
+  compatRefused: "נדחה",
+  compatApproximate: "מקורב",
+  compatGap: "שורה {0} · {1}: {2} — {3}",
   texBrowser: "LuaLaTeX פועל ביישום המותקן; ללשונית דפדפן אין TeX. ייצא את מקור ה־LaTeX ובנה אותו בעצמך, או השתמש ביישום.",
   texFound: "LuaLaTeX: {0} ({1})",
   texNone: "לא נמצא LuaLaTeX במחשב.",

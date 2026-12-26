@@ -25,6 +25,7 @@
     ("assemble" "POST" "/assemble" nil)
     ("build" "POST" "/build" nil)
     ("build-tex" "POST" "/build-tex" t)
+    ("report" "POST" "/report" nil)
     ("docx" "POST" "/docx" nil)
     ("odt" "POST" "/odt" nil)
     ("epub" "POST" "/epub" nil)

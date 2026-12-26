@@ -407,6 +407,15 @@ for."
 equivalent for."
   (ksav-ask "epub" `((body . ,body))))
 
+(defun ksav-report ()
+  "The compatibility report for this buffer: what each engine prints of it.
+
+The answer is the engine's alist: `portable' names the engines that refuse
+nothing, and `engines' (keyed `typst', `latex', `context') is each engine's
+gaps, row for row as `build' reports them.  No engine runs and nothing is laid
+out, so a buffer with no TeX beside it still answers."
+  (ksav-ask "report" (ksav-request)))
+
 (defun ksav-words (text)
   "The words TEXT prints, with Ksav's markup taken out.
 

@@ -171,6 +171,11 @@ pub const SERVICES: &[Service] = &[
     // Running TeX is loopback-only (#292); `build` itself still answers the
     // source of any engine and the Typst export for a tablet on the LAN.
     svc("build-tex", Post, "/build-tex", Work, Native, crate::build::build_tex_request),
+    // What each engine prints of the document, and where it refuses or
+    // approximates — the compatibility report beside the engine choice
+    // (BACKENDS.md §2). Nothing is laid out and no process starts, so every
+    // target answers it.
+    svc("report", Post, "/report", Work, All, crate::build::report_request),
     // A real OOXML package written from the document model (#482).
     svc("docx", Post, "/docx", Work, All, crate::docxout::docx_request),
     // An OpenDocument text and an EPUB book, written from the same model.

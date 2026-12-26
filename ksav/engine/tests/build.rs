@@ -301,3 +301,74 @@ fn a_runaway_typst_export_is_abandoned_at_the_compile_deadline() {
     assert!(parsed["errors"].is_array(), "{answer}");
     assert_eq!(parsed["engine"], "typst", "{answer}");
 }
+
+// --------------------------------------------------------------- /report
+//
+// The compatibility report (BACKENDS.md §2): the same table `/build` answers
+// with, evaluated over the document for every engine, without running one.
+
+fn report(request: Value) -> Value {
+    serde_json::from_str(&ksav_engine::build::report_request(&request.to_string()).json()).unwrap()
+}
+
+/// A plain document — prose and a note — is printable as written by all three,
+/// and each engine's gap list is empty.
+#[test]
+fn the_report_says_a_plain_document_is_printable_by_every_engine() {
+    let out = report(json!({ "body": "שלום #הערה[א]\n" }));
+    assert_eq!(out["portable"], json!(["typst", "latex", "context"]));
+    for engine in ["typst", "latex", "context"] {
+        assert_eq!(out["engines"][engine], json!([]), "{engine}: {out}");
+    }
+}
+
+/// A construct another engine refuses is listed under that engine with its
+/// line, its kind and the reason, and the portability line names the engines
+/// that print it.
+#[test]
+fn the_report_lists_each_engines_gaps_with_their_line() {
+    let body = "פסקה\n\n#let x = 1\n\nשלום\n";
+    let out = report(json!({ "body": body }));
+    assert_eq!(out["portable"], json!(["typst"]), "{out}");
+    assert_eq!(out["engines"]["typst"], json!([]), "{out}");
+    for engine in ["latex", "context"] {
+        let gaps = out["engines"][engine].as_array().unwrap();
+        let raw = gaps
+            .iter()
+            .find(|g| g["kind"] == "refused")
+            .unwrap_or_else(|| panic!("{engine} refuses the Typst code: {out}"));
+        assert_eq!(raw["line"], 3, "{out}");
+        assert!(
+            raw["why"].as_str().is_some_and(|w| !w.is_empty()),
+            "a refusal says why: {out}"
+        );
+    }
+}
+
+/// The report is `/build`'s own table: the gaps it lists for the document's
+/// engine are the gaps a build answers with, row for row.
+#[test]
+fn the_report_agrees_with_the_build_report_of_the_same_document() {
+    let body = "#let x = 1\n\nשלום\n";
+    let out = build(json!({ "body": body, "engine": "latex", "unprintable": "stop" }));
+    let compat = report(json!({ "body": body, "engine": "latex" }));
+    assert_eq!(compat["engines"]["latex"], out["report"]);
+}
+
+/// Reading the report starts no engine and lays nothing out: a document only
+/// LaTeX can print answers on a machine with no TeX at all, and the answer
+/// says so per engine rather than failing.
+#[test]
+fn the_report_needs_no_engine_to_run() {
+    let body = "א #לטך(`\\hfill`) ב\n";
+    let out = report(json!({ "body": body }));
+    assert_eq!(out["portable"], json!(["latex"]), "{out}");
+    assert_eq!(out["engines"]["latex"], json!([]), "{out}");
+    let typst = out["engines"]["typst"].as_array().unwrap();
+    assert!(
+        typst
+            .iter()
+            .any(|g| g["kind"] == "refused" && g["line"] == 1),
+        "{out}"
+    );
+}

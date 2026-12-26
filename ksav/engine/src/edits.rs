@@ -2772,6 +2772,49 @@ fn inline_note_at(text: &str, pos: usize) -> Option<InlineNote> {
     best
 }
 
+/// The same inline note, from a row the note index already found.
+fn inline_note_from_row(
+    text: &str,
+    n: &crate::noteindex::NoteRow,
+    closes: &std::collections::HashMap<usize, usize>,
+) -> Option<InlineNote> {
+    if !n.has_body || n.body_from > n.body_to || n.body_to > text.len() {
+        return None;
+    }
+    let hash = text.as_bytes().get(n.from) == Some(&b'#');
+    let name_start = n.from + usize::from(hash);
+    let name_end = name_start + n.command.len();
+    if name_end > text.len() {
+        return None;
+    }
+    let mut k = name_end;
+    while k < text.len() && text.as_bytes()[k].is_ascii_whitespace() {
+        k += 1;
+    }
+    let mut args = String::new();
+    if text.as_bytes().get(k) == Some(&b'(') {
+        let &close = closes.get(&k)?;
+        args = text[k + 1..close].trim().to_string();
+        k = close + 1;
+        while k < text.len() && text.as_bytes()[k].is_ascii_whitespace() {
+            k += 1;
+        }
+    }
+    if text.as_bytes().get(k) != Some(&b'[') {
+        return None;
+    }
+    let &body_close = closes.get(&k)?;
+    Some(InlineNote {
+        from: n.from,
+        to: body_close + 1,
+        args,
+        body_from: k + 1,
+        body_to: body_close,
+        hash,
+        cmd: n.command.clone(),
+    })
+}
+
 fn defer_inline_note(text: &str, pos: usize, grouped: bool) -> Option<(String, usize)> {
     let note = inline_note_at(text, pos)?;
     let parts = crate::docmodel::deferred_of(text);
@@ -2876,52 +2919,261 @@ fn create_body_for(text: &str, name: &str, grouped: bool) -> (String, usize) {
 }
 
 fn defer_all_inline(text: &str, grouped: bool) -> (String, usize) {
-    let mut out = text.to_string();
-    let mut moved = 0usize;
-    loop {
-        let rows = crate::noteindex::Doc::new(&out, Rules::app()).notes();
-        let mut chosen: Option<usize> = None;
-        for n in &rows {
-            // Only inline notes are swept: a deferred marker has its prose
-            // elsewhere already, and re-deferring it would rewrite nothing.
-            if !n.has_body || n.deferred.is_some() {
-                continue;
-            }
-            // A note written inside another note's prose — an inline body or a
-            // deferred definition — travels with that note; it is not hoisted
-            // and swept separately.
-            let inside_other = rows.iter().any(|o| {
-                o.has_body
-                    && !(o.from == n.from && o.to == n.to)
-                    && o.body_from <= n.from
-                    && n.to <= o.body_to
-            });
-            if inside_other {
-                continue;
-            }
-            if chosen.is_none_or(|c| n.from < c) {
-                chosen = Some(n.from);
-            }
+    let rows = crate::noteindex::Doc::new(text, Rules::app()).notes();
+    if rows.is_empty() {
+        return (text.to_string(), 0);
+    }
+
+    // A note whose marker stands inside another note's body travels with that
+    // body; it is not hoisted and swept on its own. Sweep the body ranges once
+    // in start order, and each note in marker order, so the test is linear.
+    let mut bodies: Vec<(usize, usize)> = rows
+        .iter()
+        .filter(|n| n.has_body)
+        .map(|n| (n.body_from, n.body_to))
+        .collect();
+    bodies.sort_unstable();
+    let mut by_from: Vec<usize> = (0..rows.len()).collect();
+    by_from.sort_by_key(|&i| rows[i].from);
+    let mut inside = vec![false; rows.len()];
+    let mut next_body = 0usize;
+    let mut furthest: Option<usize> = None;
+    for &i in &by_from {
+        let n = &rows[i];
+        while next_body < bodies.len() && bodies[next_body].0 <= n.from {
+            let end = bodies[next_body].1;
+            furthest = Some(furthest.map_or(end, |f| f.max(end)));
+            next_body += 1;
         }
-        let Some(at) = chosen else { break };
-        let Some((next, _)) = defer_inline_note(&out, at + 1, grouped) else {
+        inside[i] = furthest.is_some_and(|end| end >= n.to);
+    }
+
+    let parts = crate::docmodel::deferred_of(text);
+    let mut taken: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for r in &parts.refs {
+        taken.insert(r.name.clone());
+    }
+    for d in &parts.defs {
+        taken.insert(d.name.clone());
+    }
+    let mut free = 1usize;
+    let mut next_free = || {
+        while taken.contains(&free.to_string()) {
+            free += 1;
+        }
+        let name = free.to_string();
+        free += 1;
+        name
+    };
+
+    let facts = scan_bytes(text, false);
+    let closes: std::collections::HashMap<usize, usize> = facts.closes.iter().copied().collect();
+
+    struct NewNote {
+        note: InlineNote,
+        marker: String,
+        entry: String,
+        kind: String,
+    }
+    let mut notes: Vec<NewNote> = Vec::new();
+    for &i in &by_from {
+        let n = &rows[i];
+        if !n.has_body || n.deferred.is_some() || inside[i] {
+            continue;
+        }
+        let Some(note) = inline_note_from_row(text, n, &closes) else {
+            // The old one-at-a-time sweep stopped at a note it could not
+            // rewrite; the notes before it already moved and the rest stay.
             break;
         };
-        out = next;
-        moved += 1;
+        let name = next_free();
+        let body = text[note.body_from..note.body_to].to_string();
+        let lang = note_lang(&note.cmd);
+        let kind = if note.cmd == default_kind(lang) {
+            None
+        } else {
+            Some(note.cmd.as_str())
+        };
+        let marker = reference_text(&name, kind, &note.args, lang, note.hash);
+        let entry = definition_text(&name, &body, lang);
+        notes.push(NewNote {
+            kind: kind
+                .map(str::to_string)
+                .unwrap_or_else(|| default_kind(lang).to_string()),
+            note,
+            marker,
+            entry,
+        });
     }
-    (out, moved)
+    if notes.is_empty() {
+        return (text.to_string(), 0);
+    }
+
+    // Every marker replaced, in one pass over the text.
+    let mut replacements: Vec<(usize, usize, usize)> = notes
+        .iter()
+        .map(|n| (n.note.from, n.note.to, n.marker.len()))
+        .collect();
+    replacements.sort_unstable_by_key(|r| r.0);
+    let mut modified = String::with_capacity(text.len());
+    let mut cursor = 0usize;
+    for n in &notes {
+        modified.push_str(&text[cursor..n.note.from]);
+        modified.push_str(&n.marker);
+        cursor = n.note.to;
+    }
+    modified.push_str(&text[cursor..]);
+    let mut prefix_delta: Vec<isize> = vec![0; replacements.len() + 1];
+    for (i, &(from, to, len)) in replacements.iter().enumerate() {
+        prefix_delta[i + 1] = prefix_delta[i] + len as isize - (to - from) as isize;
+    }
+    let mapped = |pos: usize| -> usize {
+        let k = replacements.partition_point(|r| r.1 <= pos);
+        (pos as isize + prefix_delta[k]) as usize
+    };
+
+    let entries: Vec<String> = notes.iter().map(|n| n.entry.clone()).collect();
+
+    if parts.defs.is_empty() {
+        if let Some((_, _, inner_from, inner_to)) = parts.region {
+            let pad = if text[inner_from..inner_to].trim().is_empty() {
+                "\n"
+            } else {
+                ""
+            };
+            let at = mapped(inner_to);
+            let mut out = String::with_capacity(modified.len() + entries.len() * 24);
+            out.push_str(&modified[..at]);
+            out.push_str(pad);
+            out.push_str(&entries.join("\n"));
+            out.push('\n');
+            out.push_str(&modified[at..]);
+            return (out, notes.len());
+        }
+        let trimmed = modified.trim_end();
+        let mut out = String::with_capacity(trimmed.len() + entries.len() * 24 + 4);
+        out.push_str(trimmed);
+        out.push_str("\n\n");
+        out.push_str(&entries.join("\n"));
+        out.push('\n');
+        return (out, notes.len());
+    }
+
+    // The key a body is filed by: its marker's place in the text, or with
+    // grouping the apparatus's first appearance before that.
+    let mut ranks: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    if grouped {
+        let mut seen: Vec<(usize, String)> = Vec::with_capacity(parts.refs.len() + notes.len());
+        for r in &parts.refs {
+            seen.push((r.from, kind_of_ref(r).to_string()));
+        }
+        for n in &notes {
+            seen.push((n.note.from, n.kind.clone()));
+        }
+        seen.sort_by_key(|(at, _)| *at);
+        for (_, kind) in seen {
+            if !ranks.contains_key(&kind) {
+                let next = ranks.len();
+                ranks.insert(kind, next);
+            }
+        }
+    }
+    let key_of_ref = |r: &crate::docmodel::Ref| -> (usize, usize) {
+        let rank = if grouped {
+            ranks.get(kind_of_ref(r)).copied().unwrap_or(usize::MAX)
+        } else {
+            0
+        };
+        (rank, r.from)
+    };
+    let existing_keys: Vec<(usize, usize)> = parts
+        .defs
+        .iter()
+        .map(|d| {
+            parts
+                .refs
+                .iter()
+                .find(|r| r.name == d.name)
+                .map_or((usize::MAX, usize::MAX), key_of_ref)
+        })
+        .collect();
+
+    // New keys rise with the marker's place in the text, so the furthest
+    // existing body before each one only moves forward: one pass over both.
+    let mut by_key: Vec<usize> = (0..parts.defs.len()).collect();
+    by_key.sort_by_key(|&i| existing_keys[i]);
+    let mut key_cursor = 0usize;
+    let mut furthest_before: Option<usize> = None;
+    let mut groups: std::collections::BTreeMap<usize, Vec<usize>> =
+        std::collections::BTreeMap::new();
+    for (i, n) in notes.iter().enumerate() {
+        let mine = if grouped {
+            (
+                ranks.get(&n.kind).copied().unwrap_or(usize::MAX),
+                n.note.from,
+            )
+        } else {
+            (0, n.note.from)
+        };
+        while key_cursor < by_key.len() && existing_keys[by_key[key_cursor]] < mine {
+            let at = by_key[key_cursor];
+            furthest_before = Some(furthest_before.map_or(at, |f| f.max(at)));
+            key_cursor += 1;
+        }
+        let slot = furthest_before.map_or(0, |at| at + 1);
+        groups.entry(slot).or_default().push(i);
+    }
+
+    // Each slot is the gap after that existing body (slot 0 is before the
+    // first body when nothing precedes it); render the whole text at once.
+    let mut events: Vec<(usize, String)> = Vec::new();
+    let first_line = {
+        let at = mapped(parts.defs[0].from);
+        modified[..at].rfind('\n').map_or(0, |i| i + 1)
+    };
+    for (slot, members) in groups {
+        let joined = members
+            .iter()
+            .map(|&i| entries[i].as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        if slot == 0 {
+            events.push((first_line, format!("{joined}\n")));
+        } else {
+            let at = mapped(parts.defs[slot - 1].to);
+            events.push((at, format!("\n{joined}")));
+        }
+    }
+    events.sort_by_key(|(at, _)| *at);
+    let mut out = String::with_capacity(modified.len() + entries.len() * 24);
+    let mut cursor = 0usize;
+    for (at, insert) in events {
+        out.push_str(&modified[cursor..at]);
+        out.push_str(&insert);
+        cursor = at;
+    }
+    out.push_str(&modified[cursor..]);
+    (out, notes.len())
 }
 
 fn inline_all_deferred(text: &str) -> (String, usize) {
     let parts = crate::docmodel::deferred_of(text);
+    let mut counts: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+    for r in &parts.refs {
+        *counts.entry(r.name.as_str()).or_insert(0) += 1;
+    }
+    let mut defs: std::collections::HashMap<&str, &crate::docmodel::Def> =
+        std::collections::HashMap::new();
+    for d in &parts.defs {
+        defs.entry(d.name.as_str()).or_insert(d);
+    }
     let mut edits: Vec<(usize, usize, String)> = Vec::new();
     let mut moved = 0usize;
     for r in &parts.refs {
-        if parts.refs.iter().filter(|o| o.name == r.name).count() > 1 {
+        if counts.get(r.name.as_str()).copied().unwrap_or(0) > 1 {
             continue;
         }
-        let Some(def) = parts.defs.iter().find(|d| d.name == r.name) else {
+        let Some(def) = defs.get(r.name.as_str()).copied() else {
             continue;
         };
         let body = &text[def.body_from..def.body_to];
@@ -2952,15 +3204,24 @@ fn inline_all_deferred(text: &str) -> (String, usize) {
         return (text.to_string(), 0);
     }
     edits.sort_by_key(|b| std::cmp::Reverse(b.0));
-    let mut out = text.to_string();
+    let mut applied: Vec<(usize, usize, String)> = Vec::new();
     let mut last = usize::MAX;
-    for (from, to, insert) in edits {
-        if to > last {
+    for edit in edits {
+        if edit.1 > last {
             continue;
         }
-        out = format!("{}{}{}", &out[..from], insert, &out[to..]);
-        last = from;
+        last = edit.0;
+        applied.push(edit);
     }
+    applied.sort_by_key(|b| b.0);
+    let mut out = String::with_capacity(text.len());
+    let mut cursor = 0usize;
+    for (from, to, insert) in applied {
+        out.push_str(&text[cursor..from]);
+        out.push_str(&insert);
+        cursor = to;
+    }
+    out.push_str(&text[cursor..]);
     if crate::docmodel::deferred_of(&out).defs.is_empty() {
         out = format!("{}\n", out.trim_end());
     }

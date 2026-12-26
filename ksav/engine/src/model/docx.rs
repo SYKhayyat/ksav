@@ -3178,14 +3178,16 @@ mod tests {
             crate::docx::import_docx(&exported.bytes).expect("the exported package imports");
         let markup = imported.body;
         assert!(markup.contains("רמה2"), "the child note was lost: {markup}");
+        // The marker comes back as its label, once. A `#הפניה` would point at a
+        // label no Ksav document has, and the back link would repeat it.
         assert!(
-            markup.contains("#הפניה(\"1.1\")"),
-            "the child marker is missing: {markup}"
+            !markup.contains("#הפניה"),
+            "a generated note link became a reference: {markup}"
         );
         assert_eq!(
-            markup.matches("#הפניה(\"1.1\")").count(),
+            markup.matches("1.1").count(),
             1,
-            "the generated back link came back as a duplicate reference: {markup}"
+            "the child marker is missing or duplicated: {markup}"
         );
     }
 

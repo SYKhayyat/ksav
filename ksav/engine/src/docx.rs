@@ -2043,8 +2043,9 @@ pub(crate) mod tests {
     #[test]
     fn a_generated_nested_note_link_imports_as_its_label_not_a_reference() {
         let p = "<w:p><w:r><w:t>א</w:t></w:r>\
-                 <w:hyperlink w:anchor=\"ksav_note_ref_1_1\"><w:r><w:rPr><w:rStyle w:val=\"FootnoteReference\"/></w:rPr><w:t>1.1</w:t></w:r></w:hyperlink>\
-                 <w:hyperlink w:anchor=\"ksav_note_1_1\"><w:r><w:t>פנימית</w:t></w:r></w:hyperlink></w:p>";
+                 <w:hyperlink w:anchor=\"ksav_note_1_1\"><w:r><w:rPr><w:rStyle w:val=\"FootnoteReference\"/></w:rPr><w:t>1.1</w:t></w:r></w:hyperlink>\
+                 <w:r><w:t>פנימית</w:t></w:r>\
+                 <w:hyperlink w:anchor=\"ksav_note_ref_1_1\"><w:r><w:t>1.1</w:t></w:r></w:hyperlink></w:p>";
         let out = convert(&doc(p)).body;
         assert!(out.contains("א1.1פנימית"), "the words were lost: {out}");
         assert!(

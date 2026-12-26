@@ -16,7 +16,8 @@
 // one of the menus of a running window. For each one, a fresh window per door, from the same start:
 // a short Hebrew text, the word "מילה" selected, the caret in the editor. The
 // command runs once by its key, by its menu row, by the command list, and by a
-// button when one is on the window. A second later the window is read: the
+// button when one is on the window. Once the app has answered and the screen
+// has stopped moving, the window is read: the
 // text and the selection, the tabs and the active one, the kinds of pane on
 // screen, which drawers and dialogs are open, and the root element's
 // attributes. Every door must leave what the key left.
@@ -90,6 +91,62 @@ const LOOK = () => {
 const parting = (a, b, [as, bs] = ["by key", "here"]) =>
   Object.keys(a).filter((k) => a[k] !== b[k]).map((k) => `${k}: ${JSON.stringify(a[k])} ${as}, ${JSON.stringify(b[k])} ${bs}`).join("; ");
 
+/**
+ * Engine calls in flight, counted in the page (both transports).
+ *
+ * The settle below used to be *four unchanged reads of the screen*, and a
+ * screen that has not changed yet is not a screen that has finished: a door
+ * whose command asks the engine leaves the window exactly as it found it until
+ * the answer lands. On a loaded runner the walk read the start state and
+ * called it the door's result — `italic`'s menu row "left" the document
+ * unmarked, `fold`'s "left" it unfolded, and both were the same screen the
+ * command had not reached yet (CI 2026-12-26, four windows at a time).
+ *
+ * So the walk waits for the door's own request to be *answered*, and only then
+ * for the screen to stop moving. A command with nothing to ask is settled by
+ * the screen alone, which is the proof that it had no effect.
+ *
+ * Counted here rather than asked of the app: `compile` is left out (the
+ * preview is not what these checks read, and waiting for a layout on every
+ * door would double the walk), and nothing in the product knows a test is
+ * watching.
+ */
+const ENGINE_CALLS = () => {
+  let busy = 0;
+  const COUNTED = (call) => typeof call === "string" && call !== "compile";
+  const Orig = window.Worker;
+  if (Orig) {
+    window.Worker = class extends Orig {
+      constructor(...args) {
+        super(...args);
+        const post = this.postMessage.bind(this);
+        this.postMessage = (m) => {
+          if (!m || !COUNTED(m.call)) return post(m);
+          busy++;
+          const done = (e) => {
+            if (e.data?.id !== m.id) return;
+            busy--;
+            this.removeEventListener("message", done);
+          };
+          this.addEventListener("message", done);
+          return post(m);
+        };
+      }
+    };
+  }
+  const send = window.fetch?.bind(window);
+  if (send) {
+    window.fetch = (input, init) => {
+      const url = typeof input === "string" ? input : (input?.url ?? "");
+      const service = /^\/([a-z-]+)(?:\?|$)/u.exec(String(url).replace(/^https?:\/\/[^/]+/u, ""))?.[1];
+      if (!COUNTED(service)) return send(input, init);
+      busy++;
+      return send(input, init).finally(() => busy--);
+    };
+  }
+  window.__ksavBusy = () => busy;
+};
+
 const app = await openApp({ ribbon: true, wait: 1500 });
 if (app.skip) {
   console.log(`✗ doors: no app to open: ${app.skip}`);
@@ -121,31 +178,47 @@ const IDS = reg.ids.filter((id) => reg.keys[id] && MENU[id]).filter((id) => !onl
 console.log(`doors: ${IDS.length} commands with a key and a menu row`);
 
 /**
- * Wait until what the window shows has stopped changing, not a fixed stopwatch:
- * several commands are walked at once, and on a loaded machine the app's own
- * work can still be finishing after a timeout that was long enough alone. Four
- * unchanged reads in a row is the settle; the cap is only so a page that never
- * stops changing still answers.
+ * Wait for what the window shows to settle *and* for the app to have finished
+ * asking about it.
+ *
+ * Two conditions, and the second is the one that was missing: no engine call
+ * in flight (`ENGINE_CALLS`), and the screen unchanged across the reads that
+ * saw it. A door that sends nothing — a command with nothing to do here — is
+ * still settled by the screen alone, and that is the proof it had no effect.
+ * The cap only exists so a page that never goes quiet still answers.
  */
-async function settled(page) {
-  await page.waitForTimeout(300);
-  let last = await page.evaluate(LOOK);
+async function settled(page, target = null, capMs = 30_000) {
+  const started = Date.now();
+  const wants = target === null ? null : JSON.stringify(target);
+  /** What the window shows, and how many engine calls are still waiting. */
+  const read = async () => ({ look: await page.evaluate(LOOK), busy: await page.evaluate(() => window.__ksavBusy?.() ?? 0) });
+  let last = await read();
   let same = 0;
-  for (let i = 0; i < 50; i++) {
+  for (;;) {
+    // The door's own result, as soon as it is on screen: a walk that knows
+    // what the key left does not have to wait out a screen that has already
+    // agreed with it.
+    if (wants !== null && JSON.stringify(last.look) === wants) return last.look;
     await page.waitForTimeout(100);
-    const now = await page.evaluate(LOOK);
-    if (JSON.stringify(now) === JSON.stringify(last)) {
-      if (++same >= 4) return now;
+    const now = await read();
+    if (now.busy === 0 && JSON.stringify(now.look) === JSON.stringify(last.look)) {
+      if (++same >= 3) return now.look;
     } else {
       same = 0;
-      last = now;
     }
+    last = now;
+    if (Date.now() - started > capMs) return now.look;
   }
-  return last;
 }
 
-/** A fresh window at the start, then one door, then what it left. */
-async function through(id, door) {
+/**
+ * A fresh window at the start, then one door, then what it left.
+ *
+ * `target` is what the key left, when the walk has already seen it: the door
+ * is then read as soon as the screen agrees with it rather than after a fixed
+ * quiet window.
+ */
+async function through(id, door, target = null) {
   let page, errors, close;
   try {
     // A window that could not open is this door's refusal, not the walk's
@@ -153,7 +226,7 @@ async function through(id, door) {
     // and rejecting here used to abort every other command still running.
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
-        ({ page, errors, close } = await openWindow(app));
+        ({ page, errors, close } = await openWindow(app, { init: [ENGINE_CALLS] }));
         break;
       } catch (e) {
         if (attempt === 1) return { refused: String(e?.message ?? e).split("\n")[0] };
@@ -173,7 +246,7 @@ async function through(id, door) {
       if (done.menu?.disabled) return { disabled: done.menu.disabled };
       if (!done.pressed) return { refused: done.menu?.under ?? "the click did not land" };
     }
-    return { look: await settled(page), errors: [...errors] };
+    return { look: await settled(page, target), errors: [...errors] };
   } catch (e) {
     return { refused: String(e?.message ?? e).split("\n")[0] };
   } finally {
@@ -195,7 +268,7 @@ async function command(id) {
     return;
   }
   for (const door of ["menu", "palette", "button"]) {
-    const got = await through(id, door);
+    const got = await through(id, door, byKey.look);
     if (got.none && door === "button") continue;
     const label = { menu: "its menu row", palette: "the command list", button: "its button" }[door];
     // A greyed row says the command cannot act here; then its key must not

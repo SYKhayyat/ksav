@@ -326,6 +326,7 @@ function drain(): void {
   try {
     while (pending === 0 && queue.length) {
       const item = queue.shift()!;
+      if (item === queuedComposition) queuedComposition = null;
       replay(item);
     }
   } finally {

@@ -28,6 +28,7 @@ import { docTextOf } from "./spans";
 import { typstString } from "./typst-escape";
 import { scheduleCompile } from "./compile";
 import { voidAction } from "./asyncaction";
+import { beginEdit } from "./editgate";
 import { bothSpellings } from "./engine.gen";
 
 // ------------------------------------------------------------------- wiring
@@ -92,11 +93,18 @@ export const chromeWiring = (): ChromeWiring => {
 /** Set the depth on this document's contents, or write one with it. */
 async function applyContentsDepth(has: boolean, depth: number | null): Promise<void> {
   const doc = docTextNow();
-  const made = has ? await heads.setContentsDepth(doc, depth) : await heads.addContents(doc, docLang(), depth);
-  closeMenus();
-  if (!made) return;
-  runtime.editDoc(made.text, made.caret);
-  runtime.view?.focus();
+  // The gate stays open until the answer has been applied: the heading calls
+  // return the edit, they do not put it in the document.
+  const end = beginEdit();
+  try {
+    const made = has ? await heads.setContentsDepth(doc, depth) : await heads.addContents(doc, docLang(), depth);
+    closeMenus();
+    if (!made) return;
+    runtime.editDoc(made.text, made.caret);
+    runtime.view?.focus();
+  } finally {
+    end();
+  }
 }
 
 export function contentsDepthRow(): HTMLElement {
@@ -436,11 +444,18 @@ function whyNot(): string {
 
 /** Unwrap a heading into prose — the engine's answer, applied when it lands. */
 async function unwrapToProse(doc: string, h: heads.HeadingInfo): Promise<void> {
-  const e = await heads.unwrapHeading(doc, h);
-  if (!e) return;
-  runtime.editDoc(e.text, e.caret);
-  scheduleCompile();
-  runtime.view.focus();
+  // The gate stays open until the answer has been applied: the heading call
+  // returns the edit, it does not put it in the document.
+  const end = beginEdit();
+  try {
+    const e = await heads.unwrapHeading(doc, h);
+    if (!e) return;
+    runtime.editDoc(e.text, e.caret);
+    scheduleCompile();
+    runtime.view.focus();
+  } finally {
+    end();
+  }
 }
 
 function applyParagraphStyle(value: string) {
@@ -484,12 +499,19 @@ function applyParagraphStyle(value: string) {
     return;
   }
   voidAction("general", async () => {
-    const edit = await heads.makeHeading(doc, pos, want);
-    if (!edit) return;
-    runtime.editDoc(edit.text, edit.caret, { scrollIntoView: true });
-    if (edit.text !== doc) scheduleCompile();
-    chromeWiring().refreshContextBar();
-    runtime.view.focus();
+    // The gate stays open until the answer has been applied: the heading call
+    // returns the edit, it does not put it in the document.
+    const end = beginEdit();
+    try {
+      const edit = await heads.makeHeading(doc, pos, want);
+      if (!edit) return;
+      runtime.editDoc(edit.text, edit.caret, { scrollIntoView: true });
+      if (edit.text !== doc) scheduleCompile();
+      chromeWiring().refreshContextBar();
+      runtime.view.focus();
+    } finally {
+      end();
+    }
   });
 }
 

@@ -28,7 +28,6 @@
 //   - `MAX_LEVEL`, how many levels the menus list (the model has no ceiling).
 
 import type { HeadingEditAnswer, HeadingEditOp, HeadingRow } from "./api";
-import { beginEdit } from "./editgate";
 import { commandEdit, headingEdit, remembered, rememberedNow } from "./edits";
 import { framesAt, MAX_LEVEL, scan } from "./spans";
 
@@ -146,7 +145,6 @@ export interface Edit {
  * that cannot move) is `null`.
  */
 async function act(doc: string, pos: number | null, op: HeadingEditOp, args: Args = {}): Promise<Edit | null> {
-  const end = beginEdit();
   try {
     const answer = await headingEdit(doc, pos, op, args);
     const edit = answer.edit ?? null;
@@ -154,8 +152,6 @@ async function act(doc: string, pos: number | null, op: HeadingEditOp, args: Arg
   } catch (e) {
     console.warn("ksav: the heading operation did not answer", e);
     return null;
-  } finally {
-    end();
   }
 }
 
@@ -243,26 +239,21 @@ export async function addContents(
   lang: "he" | "en" = "he",
   depth: number | null = null,
 ): Promise<Edit | null> {
-  const end = beginEdit();
+  let answer;
   try {
-    let answer;
-    try {
-      answer = await commandEdit(doc, "add-contents", { lang });
-    } catch (e) {
-      console.warn("ksav: the contents call did not answer", e);
-      return null;
-    }
-    const made = answer.edit;
-    if (!made || typeof made !== "object" || !("text" in made) || typeof made.text !== "string") {
-      return null;
-    }
-    const base: Edit = { text: made.text, caret: made.caret };
-    if (depth === null) return base;
-    const withDepth = await act(base.text, null, "set-contents-depth", { depth });
-    return withDepth ?? base;
-  } finally {
-    end();
+    answer = await commandEdit(doc, "add-contents", { lang });
+  } catch (e) {
+    console.warn("ksav: the contents call did not answer", e);
+    return null;
   }
+  const made = answer.edit;
+  if (!made || typeof made !== "object" || !("text" in made) || typeof made.text !== "string") {
+    return null;
+  }
+  const base: Edit = { text: made.text, caret: made.caret };
+  if (depth === null) return base;
+  const withDepth = await act(base.text, null, "set-contents-depth", { depth });
+  return withDepth ?? base;
 }
 
 /**
@@ -315,12 +306,7 @@ export async function editNow(
   op: HeadingEditOp,
   args: Args = {},
 ): Promise<Edit | null> {
-  const end = beginEdit();
-  try {
-    const did = await headingEdit(doc, at, op, args).catch(() => null);
-    const edit = did?.edit ?? null;
-    return edit ? { text: edit.text, caret: edit.caret } : null;
-  } finally {
-    end();
-  }
+  const did = await headingEdit(doc, at, op, args).catch(() => null);
+  const edit = did?.edit ?? null;
+  return edit ? { text: edit.text, caret: edit.caret } : null;
 }

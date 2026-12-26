@@ -482,6 +482,29 @@ export async function run() {
       await noCrash(`heading ${delay}ms`);
     }
 
+    // ---------------------------------------- body text unwrap, then a letter at once
+    // The answer here is applied by the ribbon after `unwrapHeading` resolves,
+    // not inside the engine call, so a gate released with the promise let the
+    // queued letter land in the old document and be overwritten by the answer.
+    for (const delay of [0, 800]) {
+      await setMode({ delay, fail: 0 });
+      const headingDoc = "#כותרת1[שלום]";
+      await setDoc(headingDoc);
+      await placeCaret(headingDoc.indexOf("]"));
+      // Wait for the heading reading to arrive, so the style box shows the
+      // heading before its value is changed to body text.
+      await page.waitForFunction(() => document.querySelector("#heading-level")?.value === "1", null, {
+        timeout: 8000,
+      });
+      await page.selectOption("#heading-level", "0");
+      await page.keyboard.type("X");
+      await page.waitForTimeout(delay * 3 + 500);
+      const text = await readDoc();
+      ok(`body text at ${delay}ms: the heading was unwrapped (${text})`, !text.includes("#כותרת"));
+      ok(`body text at ${delay}ms: the letter typed at once is kept (${text})`, text.includes("X"));
+      await noCrash(`body text ${delay}ms`);
+    }
+
     // ---------------------------------------- footnote button, then its first word at once
     for (const delay of [0, 800]) {
       await setMode({ delay, fail: 0 });

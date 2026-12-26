@@ -767,8 +767,8 @@ One is Emacs inside Ksav; this is Ksav inside Emacs.
 - [x] **Licensed** — MIT OR Apache-2.0, with the bundled fonts' OFL/GUST notices
       shipped in the installers *and* rendered in the app. See [Licence](#licence).
 - [x] **CI, running and green** — `ci.yml` runs on every push and is green across
-      all twelve<!--=ciJobs--> jobs: the typechecker and more than 16,000<!--=appAssertions--> editor assertions across
-      more than 200<!--=appTestFiles--> files, more than 1,300<!--=engineTests--> tests in the engine, formatting and
+      all twelve<!--=ciJobs--> jobs: the typechecker and the editor's test suite, the
+      engine's own test suite, formatting and
       `clippy -D warnings`, the engine
       again on macOS **and on Windows**, a build-and-run check of the browser (wasm)
       engine, the assembled application in a real browser, the Emacs package
@@ -848,10 +848,10 @@ about:
 | name | kind | what it runs |
 |---|---|---|
 | `fmt` | kind | `rustfmt`, over all three Rust trees |
-| `editor` | both | the typechecker, the linter, then more than 16,000<!--=appAssertions--> assertions across more than 200<!--=appTestFiles--> files |
+| `editor` | both | the typechecker, the linter, then the editor test suite |
 | `browser` | both | the same suite where the engine is inside the bundle, so its five browser halves run |
 | `browser-slow` | kind | the longest browser rules (showing, keeping, covered, explore), in a second CI job |
-| `engine` | both | formatting, lints, then more than 1,300<!--=engineTests--> tests across more than 100<!--=engineBinaries--> binaries |
+| `engine` | both | formatting, lints, then the engine's test suite |
 | `shell` | both | the desktop shell: formatting, lints, the path allowlist and the Girsa desk |
 | `emacs` | both | the Emacs package: a byte-compile, then its own ERT suite offline and live |
 | `latex` | kind | the engine's TeX builds, through LuaLaTeX and through ConTeXt, which is the `tex` dev shell |

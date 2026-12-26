@@ -93,6 +93,7 @@ import type { NotesAnswer, NotesRequest } from "./noteindex";
 import { CompileCache } from "./compilecache";
 import { tokenFromPage, tokenHeader } from "./served";
 import { compileDeadlineMs } from "./compiletime";
+import { ENGINE_CRASHED_MESSAGE } from "./diagnostics";
 
 /**
  * A jump answer, from whatever the engine actually said.
@@ -782,6 +783,19 @@ const COMPILE_TIMEOUT_MESSAGE =
   "בדקו את הגבולות של #עבור/#כלעוד · compilation timed out and was stopped — a loop or " +
   "repetition with a very large count can cause this; check any #for/#while bounds";
 
+/** The browser engine trapped (a Rust panic) and its worker was discarded.
+ *
+ *  The wasm instance cannot be used again after a trap, so every later call on
+ *  it would fail too. The host terminates it on the fatal reply and the next
+ *  request boots a fresh one, so the writer only loses the call that panicked
+ *  and is told plainly that it happened. */
+class EngineCrashedError extends Error {
+  constructor(readonly service?: ServiceName) {
+    super(ENGINE_CRASHED_MESSAGE);
+    this.name = "EngineCrashedError";
+  }
+}
+
 /** A compile result carrying a single error diagnostic — the shape the engine
  *  returns on failure, so a client-side timeout reads identically to a real one. */
 function errorResult(message: string): CompileResult {
@@ -869,11 +883,24 @@ export class WasmBackend extends ServiceClient implements Backend {
     // ever evaluates this branch. See `wasm-worker-host.ts`.
     if (!__WASM__) throw new Error("wasm backend not built");
     const { createEngineWorker } = await import("@wasm-worker-host");
-    const w = createEngineWorker();
-    w.onmessage = (e: MessageEvent<{ id: number; ok: boolean; output?: string; error?: string }>) => {
-      const { id, ok, output, error } = e.data;
+    return this.attach(createEngineWorker());
+  }
+
+  /** Wire a worker's answers to the pending calls. Extracted so a test can
+   *  attach a fake worker without loading the 28 MB module. */
+  private attach(w: Worker): Worker {
+    w.onmessage = (e: MessageEvent<{ id: number; ok: boolean; output?: string; error?: string; fatal?: boolean }>) => {
+      const { id, ok, output, error, fatal } = e.data;
       const slot = this.pending.get(id);
       if (!slot) return;
+      if (!ok && fatal) {
+        // The wasm module trapped and is poisoned: no later call can use it.
+        // failAll terminates the worker and clears every pending call (this one
+        // included) with the plain sentence; the next call spawns a fresh worker
+        // and a clean module.
+        this.failAll(new EngineCrashedError(slot.service));
+        return;
+      }
       this.pending.delete(id);
       if (slot.timer) clearTimeout(slot.timer);
       if (ok) slot.resolve(output ?? "");
@@ -1009,7 +1036,9 @@ export class WasmBackend extends ServiceClient implements Backend {
       return errorResult(
         e instanceof WorkerGoneError
           ? COMPILE_TIMEOUT_MESSAGE
-          : `מנוע ההידור נעצר · the compile engine stopped${e instanceof Error ? `: ${e.message}` : ""}`,
+          : e instanceof EngineCrashedError
+            ? ENGINE_CRASHED_MESSAGE
+            : `מנוע ההידור נעצר · the compile engine stopped${e instanceof Error ? `: ${e.message}` : ""}`,
       );
     }
   }

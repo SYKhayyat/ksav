@@ -7,11 +7,12 @@
 // a lost key, or a stale box; a failed request must leave the document alone
 // and show no crash panel.
 
-import { check, ok } from "./harness.mjs";
+import { check, ok, fakeView } from "./harness.mjs";
 import { openApp } from "./pageserve.mjs";
 import { beginEdit, editPending } from "../.tmp-test/editgate.mjs";
-import { keymap, runScopeHandlers } from "@codemirror/view";
+import { EditorView, keymap, runScopeHandlers } from "@codemirror/view";
 import { EditorState } from "@codemirror/state";
+import { defaultKeymap } from "@codemirror/commands";
 
 const EDIT_SERVICES = new Set([
   "/insertedit",
@@ -32,6 +33,118 @@ export async function run() {
   check("and closing it lets the gate go", editPending(), false);
   endEdit();
   check("a second settle is not a second release", editPending(), false);
+
+  // The held-input cases below run without a browser: a fake window records
+  // the gate's listeners so an event can be delivered while an edit is out, and
+  // the replay runs against a plain `EditorState` view.
+  const withGateWindow = async (body) => {
+    const runtime = await import("../.tmp-test/runtime.mjs");
+    const listeners = new Map();
+    const savedWindow = globalThis.window;
+    const savedKeyboardEvent = globalThis.KeyboardEvent;
+    const savedElement = globalThis.Element;
+    const savedView = runtime.view;
+    globalThis.window = {
+      addEventListener: (type, fn) => listeners.set(type, [...(listeners.get(type) ?? []), fn]),
+    };
+    globalThis.KeyboardEvent = class {
+      constructor(type, init = {}) {
+        this.type = type;
+        Object.assign(this, init);
+      }
+      preventDefault() {}
+      stopImmediatePropagation() {}
+    };
+    globalThis.Element = class {};
+    const fire = (type, ev = {}) => {
+      for (const fn of listeners.get(type) ?? [])
+        fn({ target: null, preventDefault() {}, stopImmediatePropagation() {}, ...ev });
+    };
+    try {
+      return await body({ runtime, fire });
+    } finally {
+      runtime.setView(savedView);
+      globalThis.window = savedWindow;
+      globalThis.KeyboardEvent = savedKeyboardEvent;
+      globalThis.Element = savedElement;
+    }
+  };
+
+  // A held line break from a soft keyboard arrives as `beforeinput`, with no
+  // key to replay. It used to be queued and then dropped on the way back in.
+  await withGateWindow(async ({ runtime, fire }) => {
+    const view = fakeView("שלום", 4, [keymap.of(defaultKeymap)]);
+    view.contentDOM = { dispatchEvent: (ev) => runScopeHandlers(view, ev, "editor") };
+    runtime.setView(view);
+    const end = beginEdit();
+    fire("beforeinput", { inputType: "insertLineBreak", data: null });
+    end();
+    check("a held line break is not dropped", view.text(), "שלום\n");
+  });
+
+  // A held backspace has to delete the same unit the editor's own Backspace
+  // deletes. A pointed Hebrew letter is one grapheme, and an emoji is one
+  // surrogate pair; deleting one UTF-16 code unit split both.
+  await withGateWindow(async ({ runtime, fire }) => {
+    const pointed = "\u05d0\u05b8";
+    const view = fakeView(pointed, pointed.length);
+    runtime.setView(view);
+    const end = beginEdit();
+    fire("beforeinput", { inputType: "deleteContentBackward", data: null });
+    end();
+    check("a held backspace leaves the same base letter the editor's Backspace leaves", view.text(), "א");
+    const smile = "\u{1f600}";
+    const v2 = fakeView(smile, smile.length);
+    runtime.setView(v2);
+    const end2 = beginEdit();
+    fire("beforeinput", { inputType: "deleteContentBackward", data: null });
+    end2();
+    check("a held backspace does not split a surrogate pair", v2.text(), "");
+  });
+
+  // Composed input arrives as one `insertCompositionText` per update, each
+  // carrying the whole composition so far. Replaying each as new text doubled
+  // and tripled the word.
+  await withGateWindow(async ({ runtime, fire }) => {
+    const view = fakeView("שלום ", 5);
+    runtime.setView(view);
+    const end = beginEdit();
+    fire("compositionstart", { data: "" });
+    fire("beforeinput", { inputType: "insertCompositionText", data: "\u05d0" });
+    fire("beforeinput", { inputType: "insertCompositionText", data: "\u05d0\u05d1" });
+    fire("compositionend", { data: "\u05d0\u05d1" });
+    end();
+    check("a held composition is inserted once, as its final text", view.text(), "שלום \u05d0\u05d1");
+  });
+
+  // A plain key replayed into the view must pass the editor's input handlers,
+  // not bypass them: they are where close-brackets, the fold closer and the
+  // tag selection's bracket restore live.
+  await withGateWindow(async ({ runtime, fire }) => {
+    const seen = [];
+    const view = fakeView("", 0, [
+      EditorView.inputHandler.of((v, from, to, text, insert) => {
+        if (text !== "x") return false;
+        seen.push(text);
+        v.dispatch(insert());
+        return true;
+      }),
+    ]);
+    runtime.setView(view);
+    const end = beginEdit();
+    fire("keydown", {
+      key: "x",
+      code: "KeyX",
+      keyCode: 88,
+      shiftKey: false,
+      ctrlKey: false,
+      altKey: false,
+      metaKey: false,
+    });
+    end();
+    check("a replayed plain key reaches the editor's input handlers", seen, ["x"]);
+    check("and the handler's own insertion is the only one", view.text(), "x");
+  });
 
   // A key held while an edit is in flight is replayed as a synthetic keydown.
   // The browser fills `keyCode` on a real press and the replay has to carry it,

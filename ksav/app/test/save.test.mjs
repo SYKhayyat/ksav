@@ -37,7 +37,7 @@ import {
   FILE_AUTOSAVE_MS,
 } from "../.tmp-test/save.mjs";
 import { recovery, clearRecovery, clearFor } from "../.tmp-test/crash.mjs";
-import { canWriteBack, supportsRealFiles, fileStamp, saveTo, saveAs } from "../.tmp-test/files.mjs";
+import { canWriteBack, supportsRealFiles, fileStamp, saveTo, saveAs, openFile } from "../.tmp-test/files.mjs";
 import { troubleSaid } from "../.tmp-test/diagnostics.mjs";
 import * as runtime from "../.tmp-test/runtime.mjs";
 import * as docs from "../.tmp-test/docs.mjs";
@@ -688,6 +688,58 @@ export async function run() {
         delete globalThis.window.showSaveFilePicker;
       }
     }
+    // ----------------- a picked file that cannot be read is not a dismissal
+    //
+    // On the tier with no File System Access API (Firefox, Safari) Open reads
+    // the chosen file with a FileReader. Its `onerror` resolved `null` — the
+    // same answer a cancelled dialog gives — so a file the browser could not
+    // read (permission gone, removed since it was listed, a disk error) made
+    // Open do nothing at all: no document, no sentence, nothing on screen to
+    // say the file had been picked and not read. That is the rule the pickers
+    // already learned (#398): only `AbortError` is a dismissal, everything
+    // else is a fault the writer must hear about.
+    {
+      const readError = new DOMException("The file could not be read", "NotReadableError");
+      const baseDoc = globalThis.document;
+      const input = {
+        style: {},
+        listeners: {},
+        addEventListener(type, fn) {
+          (this.listeners[type] ??= []).push(fn);
+        },
+        click() {
+          this.files = [{ name: "ספר.ksav" }];
+          for (const fn of this.listeners.change ?? []) fn();
+        },
+        remove() {},
+      };
+      chrome.set("document", { ...baseDoc, createElement: () => input });
+      const RealFileReader = globalThis.FileReader;
+      globalThis.FileReader = class {
+        readAsText() {
+          queueMicrotask(() => {
+            this.error = readError;
+            this.onerror();
+          });
+        }
+      };
+      try {
+        let outcome = "unsettled";
+        try {
+          outcome = await openFile();
+        } catch (e) {
+          outcome = e;
+        }
+        ok(
+          "a chosen file the browser cannot read is an error, not a dismissed open",
+          outcome !== null && typeof outcome === "object" && outcome.message === readError.message,
+          `openFile resolved ${String(outcome)}`,
+        );
+      } finally {
+        globalThis.FileReader = RealFileReader;
+      }
+    }
+
     // ------------------------- closing a tab with unsaved text leaves a copy
     //
     // The flush on the way out starts an IndexedDB transaction the browser may

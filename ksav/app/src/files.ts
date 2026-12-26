@@ -147,7 +147,7 @@ export async function openFile(): Promise<OpenedFile | null> {
 
 /** The universal fallback: a hidden <input type=file>. No handle, so no write-back. */
 function openViaInput(): Promise<OpenedFile | null> {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const input = document.createElement("input");
     input.type = "file";
     input.accept = ACCEPT;
@@ -163,6 +163,17 @@ function openViaInput(): Promise<OpenedFile | null> {
       input.remove();
       resolve(v);
     };
+    // A file that was chosen and could **not be read** is a fault, not the
+    // writer changing their mind. It used to resolve `null`, which every caller
+    // reads as *they dismissed the dialog*: the Open did nothing at all, with
+    // no document and no sentence — the same silent path the pickers were
+    // cured of in #398. Reject so `fileui.openFile`'s catch can say so.
+    const fail = (e: unknown) => {
+      if (settled) return;
+      settled = true;
+      input.remove();
+      reject(e);
+    };
     input.addEventListener("change", () => {
       const f = input.files?.[0];
       if (!f) return finish(null);
@@ -170,7 +181,10 @@ function openViaInput(): Promise<OpenedFile | null> {
       const reader = new FileReader();
       reader.onload = () =>
         finish({ text: String(reader.result), binding: { kind: "download", name: f.name } });
-      reader.onerror = () => finish(null);
+      reader.onerror = () =>
+        fail(reader.error ?? new Error(`could not read ${f.name}`));
+      reader.onabort = () =>
+        fail(reader.error ?? new DOMException("the read was aborted", "AbortError"));
       reader.readAsText(f);
     });
     // A dismissed picker fires no event in most browsers; releasing on the next

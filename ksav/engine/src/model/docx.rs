@@ -3167,6 +3167,28 @@ mod tests {
         );
     }
 
+    /// Re-importing Ksav's own Word output must not turn the generated back
+    /// link in a child note into a second `#הפניה` next to its marker.
+    #[test]
+    fn a_nested_note_round_trips_without_a_duplicate_back_link() {
+        let body = "טקסט#הערה[רמה1 #הערה[רמה2]] סוף.\n";
+        let cfg = rtl_setup();
+        let (exported, _files) = package(body, &cfg, &Assets::default());
+        let imported =
+            crate::docx::import_docx(&exported.bytes).expect("the exported package imports");
+        let markup = imported.body;
+        assert!(markup.contains("רמה2"), "the child note was lost: {markup}");
+        assert!(
+            markup.contains("#הפניה(\"1.1\")"),
+            "the child marker is missing: {markup}"
+        );
+        assert_eq!(
+            markup.matches("#הפניה(\"1.1\")").count(),
+            1,
+            "the generated back link came back as a duplicate reference: {markup}"
+        );
+    }
+
     /// A list, a table and a bold run inside a note keep their structure, and
     /// the notes inside them are numbered in their parent note's series.
     #[test]

@@ -1021,6 +1021,15 @@ fn inline_text(node: &Node, notes: &Notes, styles: &Styles, out: &mut String) {
             continue;
         }
         if c.tag == "w:hyperlink" && c.attr("w:anchor").is_some() {
+            // Ksav's own Word writer puts a child note's back-link to its marker
+            // bookmark under this prefix. It is Word plumbing, not a writer's
+            // `#הפניה`: re-importing it as one would duplicate the child label
+            // beside the marker that already carries it (#503).
+            if c.attr("w:anchor")
+                .is_some_and(|anchor| anchor.starts_with("ksav_note_ref_"))
+            {
+                continue;
+            }
             // The exporter writes a `#הפניה("name")` as a hyperlink whose
             // visible text is the target name; the words were read back, the
             // reference around them was not.

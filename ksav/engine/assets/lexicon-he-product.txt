@@ -12,7 +12,7 @@
 # corpus layers already hold are repeated here on purpose — a product word must
 # not depend on a setting somebody else chose.
 #
-# 2881 entries, no bands (nothing here is a corpus frequency).
+# 2884 entries, no bands (nothing here is a corpus frequency).
 אבל
 אבן
 אברהם
@@ -504,6 +504,7 @@
 ההגדרה
 ההגדרות
 ההגייה
+ההדבקה
 ההדגשה
 ההדפסה
 ההוא
@@ -836,6 +837,7 @@
 הפסקאות
 הפסקה
 הפעולה
+הפעיל
 הפצה
 הפקודה
 הפקודות
@@ -966,6 +968,7 @@
 התחום
 התחילו
 התחל
+התחלף
 התחלת
 התחתון
 התחתונה

@@ -90,6 +90,14 @@ export async function run() {
   }
 
   {
+    // A call on the document's first line has no text before its newline to
+    // separate from, so removing it must not leave a blank first line.
+    const doc = "#הגדרות_כותרות(קו: true)\nגוף";
+    const out = styles.setStyleArgs(doc, "headings", { קו: null });
+    check("removing a call at the very top leaves no blank first line", out, "גוף");
+  }
+
+  {
     check(
       "writing nothing to a document that has nothing changes nothing",
       styles.setStyleArgs("גוף", "headings", { קו: null }),

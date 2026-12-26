@@ -383,6 +383,9 @@ function withoutStyleCall(doc: string, from: number, to: number): string {
   const after = doc.slice(to);
   const left = /\n+$/.exec(before)?.[0] ?? "";
   const right = /^\n+/.exec(after)?.[0] ?? "";
+  // A call at the very top has no text before it to keep a newline apart from:
+  // the newline that followed it is the document's leading blank line now.
+  if (!before) return after.replace(/^\n+/, "");
   if (left && right && left.length + right.length > 2) {
     return before.slice(0, before.length - left.length) + "\n\n" + after.slice(right.length);
   }

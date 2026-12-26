@@ -60,18 +60,25 @@ function selectionText(): { doc: string; from: number; to: number } {
  * that the other surfaces do not already report.
  */
 function asks<T>(doc: string, promise: Promise<T>, then: (answer: T) => void): void {
-  const handled = promise.then(
-    (answer) => {
-      // The answer is about the text it was asked over. Dispatching its offsets
-      // or its whole-text rewrite onto a document the writer has since typed in
-      // would lose those edits or land them in the wrong place.
-      if (!runtime.view || docTextOf(runtime.view.state.doc) !== doc) return;
-      then(answer);
-    },
-    (e: unknown) => {
-      console.warn("ksav: an editing command did not answer", e);
-    },
-  );
+  // An editing request holds the gate until its answer has been applied: keys
+  // pressed while it is out wait for it (`editgate.ts`). The nested `asks` in
+  // `makeListHere` and `entityAct` open their own gate inside the answer, so
+  // the outer release cannot drain the queue before the inner answer lands.
+  const end = beginEdit();
+  const handled = promise
+    .then(
+      (answer) => {
+        // The answer is about the text it was asked over. Dispatching its offsets
+        // or its whole-text rewrite onto a document the writer has since typed in
+        // would lose those edits or land them in the wrong place.
+        if (!runtime.view || docTextOf(runtime.view.state.doc) !== doc) return;
+        then(answer);
+      },
+      (e: unknown) => {
+        console.warn("ksav: an editing command did not answer", e);
+      },
+    )
+    .finally(end);
   void handled;
 }
 

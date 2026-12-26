@@ -7,11 +7,12 @@
 // a lost key, or a stale box; a failed request must leave the document alone
 // and show no crash panel.
 
-import { check, ok } from "./harness.mjs";
+import { check, ok, fakeView } from "./harness.mjs";
 import { engineInBundle, openApp } from "./pageserve.mjs";
 import { beginEdit, editPending } from "../.tmp-test/editgate.mjs";
-import { keymap, runScopeHandlers } from "@codemirror/view";
+import { EditorView, keymap, runScopeHandlers } from "@codemirror/view";
 import { EditorState } from "@codemirror/state";
+import { defaultKeymap } from "@codemirror/commands";
 
 const EDIT_SERVICES = new Set([
   "/insertedit",
@@ -32,6 +33,174 @@ export async function run() {
   check("and closing it lets the gate go", editPending(), false);
   endEdit();
   check("a second settle is not a second release", editPending(), false);
+
+  // The held-input cases below run without a browser: a fake window records
+  // the gate's listeners so an event can be delivered while an edit is out, and
+  // the replay runs against a plain `EditorState` view.
+  const withGateWindow = async (body) => {
+    const runtime = await import("../.tmp-test/runtime.mjs");
+    const listeners = new Map();
+    const savedWindow = globalThis.window;
+    const savedKeyboardEvent = globalThis.KeyboardEvent;
+    const savedElement = globalThis.Element;
+    const savedView = runtime.view;
+    globalThis.window = {
+      addEventListener: (type, fn) => listeners.set(type, [...(listeners.get(type) ?? []), fn]),
+      setTimeout: globalThis.setTimeout.bind(globalThis),
+      clearTimeout: globalThis.clearTimeout.bind(globalThis),
+    };
+    globalThis.KeyboardEvent = class {
+      constructor(type, init = {}) {
+        this.type = type;
+        Object.assign(this, init);
+      }
+      preventDefault() {}
+      stopImmediatePropagation() {}
+    };
+    globalThis.Element = class {};
+    const fire = (type, ev = {}) => {
+      const event = {
+        target: null,
+        defaultPrevented: false,
+        preventDefault() {
+          this.defaultPrevented = true;
+        },
+        stopImmediatePropagation() {},
+        ...ev,
+      };
+      for (const fn of listeners.get(type) ?? []) fn(event);
+      return event;
+    };
+    try {
+      return await body({ runtime, fire });
+    } finally {
+      runtime.setView(savedView);
+      globalThis.window = savedWindow;
+      globalThis.KeyboardEvent = savedKeyboardEvent;
+      globalThis.Element = savedElement;
+    }
+  };
+
+  // A held line break from a soft keyboard arrives as `beforeinput`, with no
+  // key to replay. It used to be queued and then dropped on the way back in.
+  await withGateWindow(async ({ runtime, fire }) => {
+    const view = fakeView("שלום", 4, [keymap.of(defaultKeymap)]);
+    view.contentDOM = { dispatchEvent: (ev) => runScopeHandlers(view, ev, "editor") };
+    runtime.setView(view);
+    const end = beginEdit();
+    fire("beforeinput", { inputType: "insertLineBreak", data: null });
+    end();
+    check("a held line break is not dropped", view.text(), "שלום\n");
+  });
+
+  // A held backspace has to delete the same unit the editor's own Backspace
+  // deletes. A pointed Hebrew letter is one grapheme, and an emoji is one
+  // surrogate pair; deleting one UTF-16 code unit split both.
+  await withGateWindow(async ({ runtime, fire }) => {
+    const pointed = "\u05d0\u05b8";
+    const view = fakeView(pointed, pointed.length);
+    runtime.setView(view);
+    const end = beginEdit();
+    fire("beforeinput", { inputType: "deleteContentBackward", data: null });
+    end();
+    check("a held backspace leaves the same base letter the editor's Backspace leaves", view.text(), "א");
+    const smile = "\u{1f600}";
+    const v2 = fakeView(smile, smile.length);
+    runtime.setView(v2);
+    const end2 = beginEdit();
+    fire("beforeinput", { inputType: "deleteContentBackward", data: null });
+    end2();
+    check("a held backspace does not split a surrogate pair", v2.text(), "");
+  });
+
+  // Composed input arrives as one `insertCompositionText` per update, each
+  // carrying the whole composition so far. Replaying each as new text doubled
+  // and tripled the word.
+  await withGateWindow(async ({ runtime, fire }) => {
+    const view = fakeView("שלום ", 5);
+    runtime.setView(view);
+    const end = beginEdit();
+    fire("compositionstart", { data: "" });
+    fire("beforeinput", { inputType: "insertCompositionText", data: "\u05d0" });
+    fire("beforeinput", { inputType: "insertCompositionText", data: "\u05d0\u05d1" });
+    fire("compositionend", { data: "\u05d0\u05d1" });
+    end();
+    check("a held composition is inserted once, as its final text", view.text(), "שלום \u05d0\u05d1");
+  });
+
+  // A plain key replayed into the view must pass the editor's input handlers,
+  // not bypass them: they are where close-brackets, the fold closer and the
+  // tag selection's bracket restore live.
+  await withGateWindow(async ({ runtime, fire }) => {
+    const seen = [];
+    const view = fakeView("", 0, [
+      EditorView.inputHandler.of((v, from, to, text, insert) => {
+        if (text !== "x") return false;
+        seen.push(text);
+        v.dispatch(insert());
+        return true;
+      }),
+    ]);
+    runtime.setView(view);
+    const end = beginEdit();
+    fire("keydown", {
+      key: "x",
+      code: "KeyX",
+      keyCode: 88,
+      shiftKey: false,
+      ctrlKey: false,
+      altKey: false,
+      metaKey: false,
+    });
+    end();
+    check("a replayed plain key reaches the editor's input handlers", seen, ["x"]);
+    check("and the handler's own insertion is the only one", view.text(), "x");
+  });
+
+  // A command that asks the engine through `asks` (fold, hide, make-list,
+  // contents, the entity actions) used to leave the gate open, so a letter
+  // typed at once landed in the document and the answer was then dropped as
+  // being about an older text. The key must wait for the answer.
+  await withGateWindow(async ({ runtime, fire }) => {
+    const { addContentsHere } = await import("../.tmp-test/editoracts.mjs");
+    const view = fakeView("שלום", 4);
+    runtime.setView(view);
+    const was = runtime.backend;
+    let resolveAnswer;
+    runtime.setBackend({
+      ...(was ?? {}),
+      commandEdit: () => new Promise((resolve) => (resolveAnswer = resolve)),
+    });
+    try {
+      addContentsHere();
+      const key = fire("keydown", {
+        key: "X",
+        code: "KeyX",
+        keyCode: 88,
+        shiftKey: false,
+        ctrlKey: false,
+        altKey: false,
+        metaKey: false,
+      });
+      // A key the gate did not hold reaches the editor natively.
+      if (!key.defaultPrevented) {
+        const sel = view.state.selection.main;
+        view.dispatch({
+          changes: { from: sel.from, to: sel.to, insert: "X" },
+          selection: { anchor: sel.from + 1 },
+          userEvent: "input.type",
+        });
+      }
+      const next = "#תוכן_עניינים[]\nשלום";
+      resolveAnswer({ edit: { text: next, caret: 0 } });
+      for (let i = 0; i < 8; i++) await Promise.resolve();
+      const text = view.text();
+      ok("a letter typed while the contents call is out waits for the answer", text.includes("#תוכן_עניינים[]"));
+      ok("and is inserted after the answer lands", text.includes("X"));
+    } finally {
+      runtime.setBackend(was);
+    }
+  });
 
   // A key held while an edit is in flight is replayed as a synthetic keydown.
   // The browser fills `keyCode` on a real press and the replay has to carry it,
@@ -367,6 +536,29 @@ export async function run() {
       ok(`heading at ${delay}ms: the line became a heading (${text})`, /#כותרת1?\[/.test(text));
       ok(`heading at ${delay}ms: the letter typed at once is kept (${text})`, text.includes("X"));
       await noCrash(`heading ${delay}ms`);
+    }
+
+    // ---------------------------------------- body text unwrap, then a letter at once
+    // The answer here is applied by the ribbon after `unwrapHeading` resolves,
+    // not inside the engine call, so a gate released with the promise let the
+    // queued letter land in the old document and be overwritten by the answer.
+    for (const delay of [0, 800]) {
+      await setMode({ delay, fail: 0 });
+      const headingDoc = "#כותרת1[שלום]";
+      await setDoc(headingDoc);
+      await placeCaret(headingDoc.indexOf("]"));
+      // Wait for the heading reading to arrive, so the style box shows the
+      // heading before its value is changed to body text.
+      await page.waitForFunction(() => document.querySelector("#heading-level")?.value === "1", null, {
+        timeout: 8000,
+      });
+      await page.selectOption("#heading-level", "0");
+      await page.keyboard.type("X");
+      await page.waitForTimeout(delay * 3 + 500);
+      const text = await readDoc();
+      ok(`body text at ${delay}ms: the heading was unwrapped (${text})`, !text.includes("#כותרת"));
+      ok(`body text at ${delay}ms: the letter typed at once is kept (${text})`, text.includes("X"));
+      await noCrash(`body text ${delay}ms`);
     }
 
     // ---------------------------------------- footnote button, then its first word at once

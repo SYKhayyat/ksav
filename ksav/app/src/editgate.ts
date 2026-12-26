@@ -15,6 +15,18 @@
 // When the last pending edit settles the events are replayed in the order they
 // were pressed, against the document the edit left behind.
 
+import {
+  deleteCharBackward,
+  deleteCharForward,
+  deleteGroupBackward,
+  deleteGroupForward,
+  deleteLineBoundaryBackward,
+  deleteLineBoundaryForward,
+  redo,
+  undo,
+} from "@codemirror/commands";
+import { EditorView } from "@codemirror/view";
+import type { Transaction } from "@codemirror/state";
 import * as runtime from "./runtime";
 
 type Queued =
@@ -29,7 +41,8 @@ type Queued =
       metaKey: boolean;
     }
   | { kind: "paste"; text: string }
-  | { kind: "beforeinput"; inputType: string; data: string | null };
+  | { kind: "beforeinput"; inputType: string; data: string | null }
+  | { kind: "compose"; text: string };
 
 const LONGEST_HOLD_MS = 10_000;
 
@@ -37,6 +50,8 @@ let pending = 0;
 let installedOn: Window | null = null;
 let replaying = false;
 const queue: Queued[] = [];
+/** The composition currently accumulating in the queue, if any. */
+let queuedComposition: Extract<Queued, { kind: "compose" }> | null = null;
 
 /** Begin one engine edit; call the returned function when its answer is in. */
 export function beginEdit(): () => void {
@@ -111,11 +126,37 @@ function install(): void {
     true,
   );
   window.addEventListener(
+    "compositionstart",
+    () => {
+      if (pending > 0) queuedComposition = null;
+    },
+    true,
+  );
+  window.addEventListener(
+    "compositionend",
+    () => {
+      if (pending > 0) queuedComposition = null;
+    },
+    true,
+  );
+  window.addEventListener(
     "beforeinput",
     (e) => {
       if (!hold(e)) return;
       e.preventDefault();
       e.stopImmediatePropagation();
+      // While a composition is out, every update carries the whole word so
+      // far. Keep one queued composition and update it, or replaying the
+      // updates would insert the word once per keystroke.
+      if (e.inputType === "insertCompositionText" || e.inputType === "insertFromComposition") {
+        const text = e.data ?? "";
+        if (queuedComposition) queuedComposition.text = text;
+        else {
+          queuedComposition = { kind: "compose", text };
+          queue.push(queuedComposition);
+        }
+        return;
+      }
       queue.push({ kind: "beforeinput", inputType: e.inputType, data: e.data ?? null });
     },
     true,
@@ -140,37 +181,27 @@ function insertText(text: string): void {
   // The same line-ending rule as the paste handler: CodeMirror stores `\n`,
   // so a queued paste from Word must measure the text it actually inserted.
   const insert = text.replace(/\r\n?/g, "\n");
-  view.dispatch({
-    changes: { from: sel.from, to: sel.to, insert },
-    selection: { anchor: sel.from + insert.length },
-    scrollIntoView: true,
-    userEvent: "input.type",
-  });
+  let defaultTr: Transaction | undefined;
+  const defaultInsert = (): Transaction =>
+    (defaultTr ??= view.state.update({
+      changes: { from: sel.from, to: sel.to, insert },
+      selection: { anchor: sel.from + insert.length },
+      scrollIntoView: true,
+      userEvent: "input.type",
+    }));
+  // The editor's input handlers are where close-brackets, the fold closer and
+  // the tag selection's bracket restore live. A replayed key is the writer's
+  // key and must go through them, not around them.
+  const handled = view.state
+    .facet(EditorView.inputHandler)
+    .some((h) => h(view, sel.from, sel.to, insert, defaultInsert));
+  if (!handled) view.dispatch(defaultInsert());
 }
 
-function deleteBack(): void {
+/** The synthetic keydown a queued key or a held soft-keyboard key replays as. */
+function pressKey(q: Extract<Queued, { kind: "key" }>): void {
   const view = runtime.view;
   if (!view) return;
-  const sel = view.state.selection.main;
-  if (!sel.empty) {
-    view.dispatch({ changes: { from: sel.from, to: sel.to, insert: "" }, userEvent: "delete" });
-    return;
-  }
-  if (sel.from === 0) return;
-  const from = Math.max(0, sel.from - 1);
-  view.dispatch({ changes: { from, to: sel.from, insert: "" }, userEvent: "delete" });
-}
-
-function replayKey(q: Extract<Queued, { kind: "key" }>): void {
-  const view = runtime.view;
-  if (!view) return;
-  const plain = q.key.length === 1 && !q.ctrlKey && !q.metaKey && !q.altKey;
-  if (plain) {
-    insertText(q.key);
-    return;
-  }
-  // Everything else is the editor's own keymap: a synthetic event reaches the
-  // same handlers, so Enter is a list's next item and Mod-z is Undo.
   const ev = new KeyboardEvent("keydown", {
     key: q.key,
     code: q.code,
@@ -190,6 +221,69 @@ function replayKey(q: Extract<Queued, { kind: "key" }>): void {
     // silent: an event that refuses the property falls back to matching by key alone
   }
   view.contentDOM.dispatchEvent(ev);
+}
+
+function replayBeforeInput(inputType: string, data: string | null): void {
+  const view = runtime.view;
+  if (!view) return;
+  switch (inputType) {
+    case "insertLineBreak":
+    case "insertParagraph":
+      // A soft keyboard's Enter has no key to replay; it is still Enter, so
+      // the editor's own bindings see it (a list splits into the next item).
+      pressKey({
+        kind: "key",
+        key: "Enter",
+        code: "Enter",
+        keyCode: 13,
+        shiftKey: false,
+        ctrlKey: false,
+        altKey: false,
+        metaKey: false,
+      });
+      return;
+    case "deleteContentBackward":
+      deleteCharBackward(view);
+      return;
+    case "deleteContentForward":
+      deleteCharForward(view);
+      return;
+    case "deleteWordBackward":
+      deleteGroupBackward(view);
+      return;
+    case "deleteWordForward":
+      deleteGroupForward(view);
+      return;
+    case "deleteSoftLineBackward":
+    case "deleteHardLineBackward":
+      deleteLineBoundaryBackward(view);
+      return;
+    case "deleteSoftLineForward":
+    case "deleteHardLineForward":
+      deleteLineBoundaryForward(view);
+      return;
+    case "historyUndo":
+      undo(view);
+      return;
+    case "historyRedo":
+      redo(view);
+      return;
+    default:
+      if (inputType.startsWith("insert") && data) insertText(data);
+  }
+}
+
+function replayKey(q: Extract<Queued, { kind: "key" }>): void {
+  const view = runtime.view;
+  if (!view) return;
+  const plain = q.key.length === 1 && !q.ctrlKey && !q.metaKey && !q.altKey;
+  if (plain) {
+    insertText(q.key);
+    return;
+  }
+  // Everything else is the editor's own keymap: a synthetic event reaches the
+  // same handlers, so Enter is a list's next item and Mod-z is Undo.
+  pressKey(q);
 }
 
 /**
@@ -216,8 +310,11 @@ function replay(q: Queued): void {
     return;
   }
   if (q.kind === "beforeinput") {
-    if (q.inputType.startsWith("insert") && q.data) insertText(q.data);
-    else if (q.inputType === "deleteContentBackward") deleteBack();
+    replayBeforeInput(q.inputType, q.data);
+    return;
+  }
+  if (q.kind === "compose") {
+    if (q.text) insertText(q.text);
     return;
   }
   replayKey(q);
@@ -229,6 +326,7 @@ function drain(): void {
   try {
     while (pending === 0 && queue.length) {
       const item = queue.shift()!;
+      if (item === queuedComposition) queuedComposition = null;
       replay(item);
     }
   } finally {

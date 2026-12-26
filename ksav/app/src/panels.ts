@@ -562,6 +562,11 @@ export function resetPanels(): void {
 // ---------------------------------------------------------------- open / close
 
 function nodesOf(p: Panel): HTMLElement[] {
+  // No document, no surface: a headless caller (a unit test, or a path that
+  // runs before the chrome exists) must read every panel as closed rather than
+  // throw. `restoreSnapshot` reaches `closePanel` from the history modal, and
+  // a test of the restore has no DOM to close it in.
+  if (typeof document === "undefined") return [];
   if (p.selector) return [...document.querySelectorAll<HTMLElement>(p.selector)];
   const n = document.getElementById(p.id);
   return n ? [n] : [];

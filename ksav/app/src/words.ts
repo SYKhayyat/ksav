@@ -166,6 +166,34 @@ export async function wordsOf(text: string, from?: number, to?: number): Promise
   return pending;
 }
 
+/**
+ * The words of many ranges of one text.
+ *
+ * The notes pane asks for the words of every note in the sefer, so this is one
+ * request to the engine's `words` service with one answer per range (the engine
+ * scans the text once) rather than a round trip per note. A backend that does
+ * not have the batch call is asked range by range through the same shelf, so
+ * every caller gets the same answers either way. A refused ask answers empty
+ * strings, as `wordsOf` answers "".
+ */
+export async function wordsOfMany(
+  text: string,
+  ranges: readonly (readonly [number, number])[],
+): Promise<string[]> {
+  if (!ranges.length) return [];
+  const backend = runtime.backend;
+  if (!backend || typeof backend.words !== "function") return ranges.map(() => "");
+  if (typeof backend.wordsMany === "function") {
+    try {
+      const answers = await backend.wordsMany(text, ranges);
+      return ranges.map((_, i) => (typeof answers[i] === "string" ? answers[i] : ""));
+    } catch {
+      return ranges.map(() => "");
+    }
+  }
+  return Promise.all(ranges.map(([from, to]) => wordsOf(text, from, to)));
+}
+
 /** The cached answer for this range, or `null` — this function never asks. */
 export function wordsCached(text: string, from?: number, to?: number): string | null {
   const backend = runtime.backend;

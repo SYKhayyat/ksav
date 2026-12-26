@@ -1664,6 +1664,18 @@ export interface Backend {
   scanDoc(req: ScanDocRequest): Promise<ScanDocAnswer>;
   /** The words a range prints, with the markup taken out (#373). */
   words(text: string, from?: number, to?: number, opts?: { signal?: AbortSignal }): Promise<string>;
+  /**
+   * The words of many ranges of one text, from one scan.
+   *
+   * The notes pane needs the words of every note in the sefer — a few thousand
+   * of them. Asking once per note was a few thousand round trips per redraw;
+   * this is one request with an answer per range.
+   */
+  wordsMany(
+    text: string,
+    ranges: readonly (readonly [number, number])[],
+    opts?: { signal?: AbortSignal },
+  ): Promise<string[]>;
   /** Which way the prose runs (#442). */
   direction(text: string): Promise<"rtl" | "ltr">;
   /** Where the headings are, in order (#442). */

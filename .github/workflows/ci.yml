@@ -208,6 +208,15 @@ jobs:
       - name: Install
         working-directory: ./ksav/app
         run: npm ci
+      # `wordimport-footnote-loses-its-tail` runs `test/rules/wordimport.mjs`, which
+      # makes its .docx files with pandoc and reads them with unzip, exactly as
+      # the editor and latex jobs do. Without them the fence dies before printing
+      # a red, and the mutant cannot tell a missing tool from a broken fence.
+      - name: Install pandoc
+        run: |
+          curl -fsSL --retry 3 -o /tmp/pandoc.deb https://github.com/jgm/pandoc/releases/download/3.7.0.2/pandoc-3.7.0.2-1-amd64.deb
+          sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 update
+          sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 install -y /tmp/pandoc.deb unzip
       - name: Build the in-editor lexer
         working-directory: ./ksav/app
         run: npm run build:lex

@@ -543,7 +543,6 @@ function collapseButton(collapsed: boolean): HTMLElement {
  * same menus the bar holds — so the floor is one press away whatever the ribbon shows.
  */
 export function menuToggle(menubar: HTMLElement): HTMLElement {
-  let open = false;
   const btn = el(
     "button",
     {
@@ -552,7 +551,10 @@ export function menuToggle(menubar: HTMLElement): HTMLElement {
       "aria-expanded": "false",
       "aria-controls": "shell-menubar",
       onClick: () => {
-        open = !open;
+        // Read the bar's own state rather than keeping a private copy: choosing
+        // a row folds the bar (`foldShellMenubar`), and a stale local `open`
+        // would then make the next press do nothing the writer can see.
+        const open = menubar.getAttribute("data-folded") !== "open";
         btn.setAttribute("aria-expanded", String(open));
         menubar.setAttribute("data-folded", open ? "open" : "folded");
       },

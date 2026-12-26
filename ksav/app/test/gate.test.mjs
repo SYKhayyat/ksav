@@ -614,6 +614,35 @@ export async function run() {
       needLabel({ pkg: "gdk-3.0", shell: "desktop" }),
     );
 
+    // A check can need a program **and** a build product. editor-wordimport
+    // does (pandoc and the release engine), and the `–` line named the engine
+    // as the thing that was not built when the absent piece was the program —
+    // the engine was there, and every other check in the group had used it.
+    // So `missingNeed` reports only the part that is actually missing.
+    const both = { id: "t", group: "t", needs: { bin: "pandoc", built: "tools/gate.mjs" } };
+    const noPandoc = missingNeed(both, () => true, "linux", () => false);
+    ok(
+      "a missing program beside a built product is reported as the program",
+      !!noPandoc && needLabel(noPandoc).includes("pandoc") && needLabel(noPandoc).includes("search path"),
+      needLabel(noPandoc),
+    );
+    const noEngine = missingNeed(
+      { ...both, needs: { bin: "pandoc", built: "engine/target/never-built-here/ksav" } },
+      () => true,
+      "linux",
+      () => true,
+    );
+    ok(
+      "…and an unbuilt product beside the program is reported as unbuilt",
+      !!noEngine && needLabel(noEngine).includes("not built here"),
+      needLabel(noEngine),
+    );
+    ok(
+      "…and a check that has both is not skipped when both are here",
+      missingNeed(both, () => true, "linux", () => true) === null,
+      String(missingNeed(both, () => true, "linux", () => true)),
+    );
+
     // A build product answers for its own name, so `built` alone is not a second
     // thing to have on the search path.
     ok(
@@ -930,6 +959,81 @@ export async function run() {
             " architecture is a target, and both have to be asked for by name."
           : ""),
       undeclared.length === 0,
+    );
+  }
+
+  // ------------------------------------------ a job installs the programs it needs
+  //
+  // The sweep above holds a job to the rustup components and targets its checks
+  // name. A `needs.bin` is the same promise one level down: the gate says
+  // `pandoc` is not on this machine, and it is the job's step that was meant to
+  // put it there. `editor-wordimport` belongs to the `latex` group as well as
+  // `editor`, and the `latex` job had no step installing pandoc — only the
+  // `editor` job had one. The check was not measured there on every run, and
+  // `--require` turned that into a red whose `–` line named the engine binary
+  // instead of the absent program.
+  //
+  // Per job, over the checks that job selects, with the same step split the LTO
+  // sweep uses. An install step has to both do something (apt, nix, curl, …)
+  // and name the program: a comment that mentions pandoc installs nothing.
+  {
+    const PROGRAMS = [
+      ["lualatex", /\btexlive\b/i],
+      ["context", /\btexlive\b/i],
+      ["pandoc", /\bpandoc\b/i],
+      ["emacs", /\bemacs\b/i],
+    ];
+    const INSTALLS = /\b(apt-get|apt|brew|choco|winget|nix)\b|curl|install/i;
+    const missing = [];
+    let jobsSweeping = 0;
+    for (const file of workflows()) {
+      const text = readFileSync(path.join(ROOT, file), "utf8");
+      const after = text.slice(text.indexOf("\njobs:"));
+      for (const block of after.split(/^ {2}(?=[A-Za-z][\w-]*:$)/m).slice(1)) {
+        const job = block.split(":")[0];
+        // Only the checks the invocation **requires**: a check reached through
+        // its tree (engine-latex in the engine job) is allowed to go unmeasured
+        // there, and a job is not asked to install LuaLaTeX for the sake of a
+        // check its own group does not name. This is `required` in the gate.
+        const requiredNames = [];
+        let requiresAll = false;
+        for (const line of block.split(/\r?\n/)) {
+          if (!line.includes(RUNNER) || line.trim().startsWith("#")) continue;
+          const rest = line.slice(line.indexOf(RUNNER) + RUNNER.length).trim();
+          const bare = rest.replace(/#.*$/, "").trim();
+          const words = bare.split(/\s+/).filter(Boolean);
+          if (!words.includes("--require")) continue;
+          const said = words.filter((w) => w && !w.startsWith("-"));
+          if (!said.length) requiresAll = true;
+          for (const n of said) requiredNames.push(n);
+        }
+        if (!requiresAll && !requiredNames.length) continue;
+        jobsSweeping += 1;
+        const bins = new Set(
+          select(requiresAll ? [] : requiredNames)
+            .filter((c) => requiresAll || requiredNames.includes(c.group))
+            .flatMap((c) => (c.needs?.bin ? [].concat(c.needs.bin) : [])),
+        );
+        if (!bins.size) continue;
+        const steps = block
+          .split(/^ {6}- /m)
+          .slice(1)
+          .filter((s) => !s.includes(RUNNER));
+        for (const bin of bins) {
+          const pattern = PROGRAMS.find(([name]) => name === bin)?.[1] ?? new RegExp(`\\b${bin}\\b`, "i");
+          const installed = steps.some((s) => INSTALLS.test(s) && pattern.test(s));
+          if (!installed) missing.push(`${file} · ${job}: runs a check that needs ${bin}, and has no step installing it`);
+        }
+      }
+    }
+    ok(`there are gate jobs to sweep for programs (${jobsSweeping})`, jobsSweeping >= 4);
+    ok(
+      "every job installs the programs its checks need" +
+        (missing.length
+          ? `\n    ${missing.join("\n    ")}\n    A check the job cannot measure is not a verdict on the tree; on CI,` +
+            " where the invocation passes --require, it is a red about the job's install."
+          : ""),
+      missing.length === 0,
     );
   }
 

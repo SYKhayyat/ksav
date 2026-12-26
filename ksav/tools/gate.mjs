@@ -1309,13 +1309,17 @@ export function missingNeed(
     const built = providedByBuild(check.needs, platform);
     const answeredByBuild = built ? path.basename(built).replace(/\.exe$/i, "") : null;
     const gone = [].concat(check.needs.bin).find((b) => b !== answeredByBuild && !hasBin(b));
-    if (gone) return check.needs;
+    // Only the part that is missing, not the whole need: a check can need a
+    // program **and** a build product (`pandoc` and the release engine), and
+    // returning both made the `–` line blame the engine — which was built and
+    // working — for the absent program.
+    if (gone) return { bin: gone };
     // `built` names a binary this tree produces rather than one installed
     // anywhere. Absent, that is also a fact about the checkout — `engine/target`
     // is ignored, so a fresh clone has no binary and has done nothing wrong — and
     // it is the difference between the live half of the package's suite running
     // and skipping, so it is a need rather than a footnote in the command.
-    if (check.needs.built && !built) return check.needs;
+    if (check.needs.built && !built) return { built: check.needs.built };
     return null;
   }
   // A build product alone: the release engine, or the wasm bundle the browser

@@ -56,6 +56,22 @@ export async function run() {
       await page.locator('.menu-item[data-action="importOrg"]').isVisible(),
     );
     check("nothing threw while the header was redrawn", errors, []);
+
+    // Picking a row out of the folded bar ends the menu interaction: the bar
+    // folds, and the chrome redraw the document switch causes does not keep it
+    // unfolded. #459 is about redraws nobody asked for through a menu row.
+    await page.click('.menu[data-menu="docs"] .menu-btn');
+    await page.click('.menu[data-menu="docs"] [data-action="newDoc"]');
+    await page.waitForSelector('#shell-menubar[data-folded="folded"]', { state: "attached", timeout: 10_000 });
+    check("choosing a row from the folded menu bar folds it again", await page.getAttribute("#shell-menubar", "data-folded"), "folded");
+
+    // A document row is the same gesture and goes through its own handler.
+    await page.click(".shell-menu-btn");
+    await page.click('.menu[data-menu="docs"] .menu-btn');
+    await page.click('[data-menu="docs"] [data-doc]:not(.active)');
+    await page.waitForSelector('#shell-menubar[data-folded="folded"]', { state: "attached", timeout: 10_000 });
+    check("switching documents from the menu rebuilds the bar folded", await page.getAttribute("#shell-menubar", "data-folded"), "folded");
+    check("nothing threw while switching documents from the menu", errors, []);
     await context.close();
   } finally {
     await b.close().catch(() => {});

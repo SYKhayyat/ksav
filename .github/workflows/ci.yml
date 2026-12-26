@@ -139,7 +139,8 @@ jobs:
         run: npm run build
       # editor-wordimport makes its .docx files with pandoc and reads them with
       # unzip. The release is pinned: apt's 2.9 writes Word XML of its own, and
-      # the rule's facts are read off that XML.
+      # the rule's facts are read off that XML. The `latex` job runs the same
+      # check and installs the same two programs.
       - name: Install pandoc
         run: |
           curl -fsSL --retry 3 -o /tmp/pandoc.deb https://github.com/jgm/pandoc/releases/download/3.7.0.2/pandoc-3.7.0.2-1-amd64.deb
@@ -258,6 +259,16 @@ jobs:
       - name: Build the in-editor lexer
         working-directory: ./ksav/app
         run: npm run build:lex
+      # editor-wordimport is in the `latex` group too, and it needs pandoc and
+      # unzip just as it does in the `editor` job. Without them the check is not
+      # measured, and `--require` turns that into a red that reads like a missing
+      # engine binary. The same pinned release for the same reason: each job
+      # must write the .docx whose XML the rule's facts are read off.
+      - name: Install pandoc
+        run: |
+          curl -fsSL --retry 3 -o /tmp/pandoc.deb https://github.com/jgm/pandoc/releases/download/3.7.0.2/pandoc-3.7.0.2-1-amd64.deb
+          sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 update
+          sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 install -y /tmp/pandoc.deb unzip
       - name: Check
         working-directory: ./ksav
         env:

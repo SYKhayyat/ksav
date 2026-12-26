@@ -12,7 +12,7 @@ import * as runtime from "./runtime";
 import { dismissForeignHydra } from "./hydra";
 import * as chrome from "./ribbon";
 import * as structure from "./structure";
-import { headings } from "./headings";
+import { canAddContents, headings } from "./headings";
 import * as styles from "./styles";
 import { listEdit, onEditAnswer, remembered } from "./edits";
 import type { ListEditAnswer } from "./api";
@@ -87,7 +87,16 @@ export function updateContextBar() {
   // context strip and narrowing a pane to its section — answers conservatively
   // until that answer lands, and an action pressed in that window was refused
   // for a section that was there.
-  if (runtime.view) headings(docTextOf(runtime.view.state.doc));
+  //
+  // The contents question is asked here for the same reason: the menu row for a
+  // table of contents reads it synchronously, and its conservative answer is
+  // "the document already has one", so a menu opened before the engine answered
+  // greyed the row out on a document that had none.
+  if (runtime.view) {
+    const doc = docTextOf(runtime.view.state.doc);
+    headings(doc);
+    canAddContents(doc);
+  }
   if (contextTimer !== undefined) return;
   contextTimer = window.setTimeout(() => {
     contextTimer = undefined;

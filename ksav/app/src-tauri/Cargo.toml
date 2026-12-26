@@ -83,3 +83,10 @@ tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
 opt-level = 3
 lto = "thin"
 strip = true
+
+# The desktop binary links the engine, so it has to link the engine's patched
+# typst-layout as well (see ksav/engine/Cargo.toml and
+# ksav/engine/vendor/README.md). Cargo only reads `[patch]` from the root
+# manifest, so the path is repeated here.
+[patch.crates-io]
+typst-layout = { path = "../../engine/vendor/typst-layout" }

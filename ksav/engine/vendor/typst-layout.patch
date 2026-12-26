@@ -1,0 +1,302 @@
+--- a/src/flow/compose.rs
++++ b/src/flow/compose.rs
+@@ -46,6 +46,7 @@
+         column: 0,
+         page_insertions: Insertions::default(),
+         column_insertions: Insertions::default(),
++        sticky_marks: vec![],
+         work,
+         footnote_spill: None,
+         footnote_queue: vec![],
+@@ -75,6 +76,13 @@
+     // better way.
+     footnote_spill: Option<std::vec::IntoIter<Frame>>,
+     footnote_queue: Vec<Packed<FootnoteElem>>,
++    // Ksav #386: the insertion state at the start of a sticky group, keyed by
++    // the position in the remaining work (the length of `work.children`). A
++    // note in a sticky block forces a relayout of the column, and the next
++    // pass reaches the same sticky block with that note already in
++    // `column_insertions`, so the mark has to be remembered from the first pass
++    // that reached it; otherwise a sticky restore leaves the entries behind.
++    sticky_marks: Vec<(usize, InsertionMark)>,
+ }
+ 
+ impl<'a, 'b> Composer<'a, 'b, '_, '_> {
+@@ -174,6 +182,7 @@
+     fn column(&mut self, locator: Locator, regions: Regions) -> FlowResult<Frame> {
+         // Reset column insertion when starting a new column.
+         self.column_insertions = Insertions::default();
++        self.sticky_marks.clear();
+ 
+         // Process footnote spill.
+         if let Some(spill) = self.work.footnote_spill.take() {
+@@ -516,7 +525,7 @@
+         }
+ 
+         // Save the footnote's frame.
+-        area.push_footnote(self.config, first);
++        area.push_footnote(self.config, first, Some(loc));
+         area.skips.push(loc);
+         regions.size.y -= note_need;
+ 
+@@ -561,7 +570,7 @@
+ 
+         // Save the footnote's frame.
+         let frame = iter.next().unwrap();
+-        area.push_footnote(self.config, frame);
++        area.push_footnote(self.config, frame, None);
+ 
+         // Save the spill.
+         if !iter.as_slice().is_empty() {
+@@ -571,6 +580,22 @@
+         Ok(())
+     }
+ 
++    /// Drop footnote entries placed for a line that is moving to the next
++    /// region, so that each entry follows its marker (#387).
++    pub fn drop_footnotes_in(&mut self, frame: &Frame) {
++        if self.config.mode != FlowMode::Root {
++            return;
++        }
++        let mut notes = vec![];
++        find_in_frame_impl::<FootnoteElem>(&mut notes, frame, Abs::zero());
++        for (_, note) in notes {
++            let Some(loc) = note.location() else { continue };
++            if self.column_insertions.has_footnote(loc) {
++                self.column_insertions.remove_footnote(self.config, loc);
++            }
++        }
++    }
++
+     /// Checks whether an insertion was already processed and doesn't need to be
+     /// handled again.
+     fn skipped(&self, loc: Location) -> bool {
+@@ -579,6 +604,29 @@
+             || self.column_insertions.skips.contains(&loc)
+     }
+ 
++    /// Ksav #386: the current state of the column's insertions.
++    pub(super) fn column_insertion_mark(&self) -> InsertionMark {
++        self.column_insertions.mark()
++    }
++
++    /// Ksav #386: the insertion state at the start of the sticky block at the
++    /// current work position, remembered from the first pass that reached it.
++    pub(super) fn sticky_insertion_mark(&mut self) -> InsertionMark {
++        let pos = self.work.children.len();
++        if let Some((_, mark)) = self.sticky_marks.iter().find(|(p, _)| *p == pos) {
++            return mark.clone();
++        }
++        let mark = self.column_insertions.mark();
++        self.sticky_marks.push((pos, mark.clone()));
++        mark
++    }
++
++    /// Ksav #386: roll the column's insertions back to `mark`, dropping the
++    /// entries (and skips) added since it.
++    pub(super) fn restore_column_insertions(&mut self, mark: InsertionMark) {
++        self.column_insertions.restore(mark);
++    }
++
+     /// The amount of width needed by insertions.
+     pub fn insertion_width(&self) -> Abs {
+         self.column_insertions.width.max(self.page_insertions.width)
+@@ -628,12 +676,29 @@
+     })
+ }
+ 
++/// Ksav #386: a rollback point for an `Insertions` list. Everything added
++/// after the mark can be dropped again.
++#[derive(Clone)]
++pub(super) struct InsertionMark {
++    top_floats: usize,
++    bottom_floats: usize,
++    footnotes: usize,
++    has_separator: bool,
++    top_size: Abs,
++    bottom_size: Abs,
++    width: Abs,
++    skips: usize,
++}
++
+ /// An additive list of insertions.
+ #[derive(Default)]
+ struct Insertions<'a, 'b> {
+     top_floats: Vec<(&'b PlacedChild<'a>, Frame)>,
+     bottom_floats: Vec<(&'b PlacedChild<'a>, Frame)>,
+-    footnotes: Vec<Frame>,
++    // Ksav #387: each entry carries the location of the note it belongs to,
++    // so a relayout can drop it again when its line migrates. `None` is a
++    // spill, whose location lives in `Work`.
++    footnotes: Vec<(Option<Location>, Frame)>,
+     footnote_separator: Option<Frame>,
+     top_size: Abs,
+     bottom_size: Abs,
+@@ -642,6 +707,34 @@
+ }
+ 
+ impl<'a, 'b> Insertions<'a, 'b> {
++    /// Ksav #386: record the state so insertions added later can be dropped.
++    fn mark(&self) -> InsertionMark {
++        InsertionMark {
++            top_floats: self.top_floats.len(),
++            bottom_floats: self.bottom_floats.len(),
++            footnotes: self.footnotes.len(),
++            has_separator: self.footnote_separator.is_some(),
++            top_size: self.top_size,
++            bottom_size: self.bottom_size,
++            width: self.width,
++            skips: self.skips.len(),
++        }
++    }
++
++    /// Ksav #386: drop everything added after `mark`.
++    fn restore(&mut self, mark: InsertionMark) {
++        self.top_floats.truncate(mark.top_floats);
++        self.bottom_floats.truncate(mark.bottom_floats);
++        self.footnotes.truncate(mark.footnotes);
++        if !mark.has_separator {
++            self.footnote_separator = None;
++        }
++        self.top_size = mark.top_size;
++        self.bottom_size = mark.bottom_size;
++        self.width = mark.width;
++        self.skips.truncate(mark.skips);
++    }
++
+     /// Add a float to the top or bottom area.
+     fn push_float(
+         &mut self,
+@@ -664,10 +757,47 @@
+     }
+ 
+     /// Add a footnote to the bottom area.
+-    fn push_footnote(&mut self, config: &Config, frame: Frame) {
++    ///
++    /// The location is the note's own location when the entry was laid out in
++    /// this region, and `None` for a spill whose location lives in `Work`.
++    fn push_footnote(&mut self, config: &Config, frame: Frame, loc: Option<Location>) {
+         self.width.set_max(frame.width());
+         self.bottom_size += config.footnote.gap + frame.height();
+-        self.footnotes.push(frame);
++        self.footnotes.push((loc, frame));
++    }
++
++    /// Whether this region holds the entry of the note at `loc` (#387).
++    fn has_footnote(&self, loc: Location) -> bool {
++        self.footnotes.iter().any(|(l, _)| *l == Some(loc))
++    }
++
++    /// Drop the entry and skip of the note at `loc`.
++    ///
++    /// Used when a relayout moves the note's origin line to the next region:
++    /// the entry must follow the line instead of staying behind on a page its
++    /// marker never reaches (#387).
++    fn remove_footnote(&mut self, config: &Config, loc: Location) {
++        let mut removed = false;
++        let mut height = Abs::zero();
++        self.footnotes.retain(|(l, frame)| {
++            if *l == Some(loc) {
++                removed = true;
++                height += config.footnote.gap + frame.height();
++                false
++            } else {
++                true
++            }
++        });
++        if !removed {
++            return;
++        }
++        self.bottom_size -= height;
++        self.skips.retain(|&l| l != loc);
++        if self.footnotes.is_empty() {
++            if let Some(frame) = self.footnote_separator.take() {
++                self.bottom_size -= config.footnote.clearance + frame.height();
++            }
++        }
+     }
+ 
+     /// Add a footnote separator to the bottom area.
+@@ -746,7 +876,7 @@
+             output.push_frame(Point::with_y(y), frame);
+         }
+ 
+-        for frame in self.footnotes {
++        for (_, frame) in self.footnotes {
+             offset_bottom += config.footnote.gap;
+             let y = offset_bottom;
+             offset_bottom += frame.height();
+--- a/src/flow/distribute.rs
++++ b/src/flow/distribute.rs
+@@ -4,6 +4,7 @@
+ };
+ use typst_utils::Numeric;
+ 
++use super::compose::InsertionMark;
+ use super::{
+     Child, Composer, FlowResult, LineChild, MultiChild, MultiSpill, PlacedChild,
+     SingleChild, Stop, Work,
+@@ -68,6 +69,9 @@
+ struct DistributionSnapshot<'a, 'b> {
+     work: Work<'a, 'b>,
+     items: usize,
++    /// Ksav #386: the column insertions as they were before this point, so a
++    /// sticky restore also removes the notes whose markers migrate.
++    insertions: InsertionMark,
+ }
+ 
+ /// A laid out item in a distribution.
+@@ -275,6 +279,9 @@
+         // If the line doesn't fit and a followup region may improve things,
+         // finish the region.
+         if !self.regions.size.y.fits(line.frame.height()) && self.regions.may_progress() {
++            // Ksav #387: the entry of a note anchored in this line must move
++            // with the line, not stay behind in this region.
++            self.composer.drop_footnotes_in(&line.frame);
+             return Err(Stop::Finish(false));
+         }
+ 
+@@ -289,6 +296,8 @@
+                 .nth(1)
+                 .is_some_and(|region| region.y.fits(line.need))
+         {
++            // Ksav #387: as above, the line migrates, so its notes migrate.
++            self.composer.drop_footnotes_in(&line.frame);
+             return Err(Stop::Finish(false));
+         }
+ 
+@@ -406,7 +415,11 @@
+             if self.sticky.is_none()
+                 && *self.stickable.get_or_insert_with(|| self.regions.may_progress())
+             {
+-                self.sticky = Some(self.snapshot());
++                // Ksav #386: remember the insertion state at the start of the
++                // sticky group across relayouts, not just across this pass.
++                let mut snapshot = self.snapshot();
++                snapshot.insertions = self.composer.sticky_insertion_mark();
++                self.sticky = Some(snapshot);
+             }
+         } else if !frame.is_empty() {
+             // If the frame isn't sticky, we can forget a previous snapshot. We
+@@ -623,17 +636,19 @@
+         Ok(output)
+     }
+ 
+-    /// Create a snapshot of the work and items.
++    /// Create a snapshot of the work, items and insertions.
+     fn snapshot(&self) -> DistributionSnapshot<'a, 'b> {
+         DistributionSnapshot {
+             work: self.composer.work.clone(),
+             items: self.items.len(),
++            insertions: self.composer.column_insertion_mark(),
+         }
+     }
+ 
+-    /// Restore a snapshot of the work and items.
++    /// Restore a snapshot of the work, items and insertions.
+     fn restore(&mut self, snapshot: DistributionSnapshot<'a, 'b>) {
+         *self.composer.work = snapshot.work;
+         self.items.truncate(snapshot.items);
++        self.composer.restore_column_insertions(snapshot.insertions);
+     }
+ }

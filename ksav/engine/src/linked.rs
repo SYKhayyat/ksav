@@ -72,6 +72,7 @@
 //!   · `explicit-order` — `{op, titles}` → the same shape
 //!   · `sort` — `{op, commentary, base, options?}` → `{text, moved, units, unlinked, order}`
 //!   · `note-plan` — `{op, base, commentary, options?}` → `{interweave, channel, base, commentary, declarations}`
+//!   · `write-declaration` — `{op, text, channel, declaration?}` → `{text, declared}`
 //!   · `transfer-headings` — `{op, commentary, base, options?}` → `{text, inserted, skipped}`
 //!
 //! `base` is the base text, or a list of titles for an explicit order. `options`
@@ -87,7 +88,9 @@ use serde_json::{json, Value};
 use crate::commands::COMMANDS;
 #[cfg(test)]
 use crate::docnodes::byte_to_utf16;
-use crate::docnodes::{lang_of, nodes, split_args, utf16_to_byte, Node, Role, Utf16Table};
+use crate::docnodes::{
+    canonical_name, lang_of, nodes, split_args, utf16_to_byte, Node, Role, Utf16Table,
+};
 use crate::noteindex::Rules;
 use crate::scan::{scan_bytes, Facts};
 use crate::services::Reply;
@@ -1529,6 +1532,96 @@ fn note_plan_with(
     }
 }
 
+/// A declaration's first positional argument, unquoted, as `channels.ts` reads it.
+fn declaration_channel(text: &str, facts: &Facts, n: &Node) -> Option<String> {
+    let (a, b) = n.args?;
+    for (ga, gb) in split_args(text, facts, a, b) {
+        if top_level_colon(text, ga, gb).is_some() {
+            continue;
+        }
+        let raw = &text[ga..gb];
+        let s = js_trim(raw);
+        let bytes = s.as_bytes();
+        if bytes.len() >= 2 && bytes[0] == b'"' && bytes[bytes.len() - 1] == b'"' {
+            let inner = &s[1..s.len() - 1];
+            let mut out = String::with_capacity(inner.len());
+            let mut chars = inner.chars();
+            while let Some(c) = chars.next() {
+                if c == '\\' {
+                    match chars.next() {
+                        Some(next) if next != '\n' => out.push(next),
+                        Some(next) => {
+                            out.push('\\');
+                            out.push(next);
+                        }
+                        None => out.push('\\'),
+                    }
+                } else {
+                    out.push(c);
+                }
+            }
+            return (!out.is_empty()).then_some(out);
+        }
+        return (!s.is_empty()).then(|| s.to_owned());
+    }
+    None
+}
+
+/// Write a channel's `#ערוץ(…)` declaration into `text`, replacing the one it
+/// replaces.
+///
+/// The line goes at the top when there was none — a channel is declared once,
+/// above the text it names. When the document already stood under the channel,
+/// that line is rewritten rather than a second one added. Only a declaration
+/// that has a line to itself is the document's own; one inside a sentence is
+/// somebody's prose and is left exactly where it is. `declaration` is written
+/// verbatim; `None` (or an empty channel) leaves the text untouched.
+///
+/// This was `linked.ts`'s `withDeclaration`, reading the declarations through
+/// `channels.ts` in the view; it reads them off the engine's own call tree now.
+pub fn write_declaration(text: &str, channel: &str, declaration: Option<&str>) -> (String, bool) {
+    let Some(declaration) = declaration else {
+        return (text.to_owned(), false);
+    };
+    if declaration.is_empty() || channel.is_empty() {
+        return (text.to_owned(), false);
+    }
+    let scan = Scan::new(text);
+    let mut lines: Vec<(usize, usize)> = Vec::new();
+    for n in &scan.nodes {
+        if !n.hash || canonical_name(&n.name) != "ערוץ" {
+            continue;
+        }
+        if declaration_channel(text, &scan.facts, n).as_deref() != Some(channel) {
+            continue;
+        }
+        let from = text[..n.from].rfind('\n').map_or(0, |i| i + 1);
+        let to = text[n.to..].find('\n').map_or(text.len(), |i| n.to + i);
+        if js_trim(&text[from..n.from]) != "" || js_trim(&text[n.to..to]) != "" {
+            continue;
+        }
+        lines.push((from, to));
+    }
+    if lines.is_empty() {
+        let mut out = String::with_capacity(declaration.len() + 1 + text.len());
+        out.push_str(declaration);
+        out.push('\n');
+        out.push_str(text);
+        return (out, true);
+    }
+    let mut out = text.to_owned();
+    let mut changed = false;
+    for (i, &(from, to)) in lines.iter().enumerate().rev() {
+        let keep = if i == 0 { declaration } else { "" };
+        if &out[from..to] == keep {
+            continue;
+        }
+        out.replace_range(from..to, keep);
+        changed = true;
+    }
+    (out, changed)
+}
+
 // ---------------------------------------------------------------- headings (#68)
 
 /// What heading transfer may be asked for.
@@ -2160,6 +2253,19 @@ pub fn linked_request(input: &str) -> Reply {
             let result = transfer_headings_with(&rules, commentary, base, &options);
             let base_table = Utf16Table::new(base);
             Reply::ok(transfer_json(&result, &base_table))
+        }
+        "write-declaration" => {
+            let Some(text) = v.get("text").and_then(Value::as_str) else {
+                return Reply::fail("linked: write-declaration needs text, the document text");
+            };
+            let Some(channel) = v.get("channel").and_then(Value::as_str) else {
+                return Reply::fail(
+                    "linked: write-declaration needs channel, the channel to declare",
+                );
+            };
+            let declaration = v.get("declaration").and_then(Value::as_str);
+            let (text, declared) = write_declaration(text, channel, declaration);
+            Reply::ok(json!({"text": text, "declared": declared}))
         }
         other => Reply::fail(format!("linked: unknown operation {other}")),
     }
@@ -3243,6 +3349,66 @@ mod tests {
         assert_eq!(scoped.skipped, 1);
     }
 
+    // ---------------------------------------------------------------- the declaration
+
+    #[test]
+    fn a_channel_declaration_is_written_on_a_line_of_its_own() {
+        let reserve = "#ערוץ(\"פירוש\", מקור: \"הערה\", מיקום: \"רגל\")";
+        let append = "#ערוץ(\"פירוש\", מקור: \"הערה\", מיקום: \"סוף\")";
+        let doc = "טקסט הפירוש.\n";
+        let (added, wrote) = write_declaration(doc, "פירוש", Some(reserve));
+        assert!(wrote);
+        assert_eq!(added.lines().next(), Some(reserve));
+        assert!(added.ends_with(doc));
+
+        let (again, wrote_again) = write_declaration(&added, "פירוש", Some(reserve));
+        assert!(!wrote_again);
+        assert_eq!(again, added);
+
+        // Flipping the flag rewrites the line rather than adding a second one.
+        let (flipped, wrote_flipped) = write_declaration(&added, "פירוש", Some(append));
+        assert!(wrote_flipped);
+        assert_eq!(flipped.lines().next(), Some(append));
+        assert_eq!(flipped.matches(append).count(), 1);
+        assert!(!flipped.contains(reserve));
+
+        // A declaration inside a sentence is somebody's prose, not the
+        // document's own line: it is left where it is and the line is added.
+        let prose = "ראה #ערוץ(\"פירוש\", מקור: \"הערה\") בענין.\n";
+        let (with_line, wrote_prose) = write_declaration(prose, "פירוש", Some(reserve));
+        assert!(wrote_prose);
+        assert!(with_line.starts_with(&format!("{reserve}\n")));
+        assert!(with_line.ends_with(prose));
+
+        // Nothing to write leaves the text untouched.
+        assert_eq!(
+            write_declaration(doc, "פירוש", None),
+            (doc.to_owned(), false)
+        );
+    }
+
+    #[test]
+    fn the_service_writes_a_declaration_over_the_request_boundary() {
+        let declaration = "#ערוץ(\"פירוש\", מקור: \"הערה\", מיקום: \"רגל\")";
+        let written = answer(json!({
+            "op": "write-declaration",
+            "text": "טקסט.\n",
+            "channel": "פירוש",
+            "declaration": declaration,
+        }));
+        assert_eq!(written["ok"], json!(true));
+        assert_eq!(written["declared"], json!(true));
+        assert_eq!(written["text"], json!(format!("{declaration}\nטקסט.\n")));
+        let again = answer(json!({
+            "op": "write-declaration",
+            "text": written["text"],
+            "channel": "פירוש",
+            "declaration": declaration,
+        }));
+        assert_eq!(again["declared"], json!(false));
+        assert_eq!(again["text"], written["text"]);
+    }
+
     // ---------------------------------------------------------------- the service
 
     fn answer(input: Value) -> Value {
@@ -3429,6 +3595,8 @@ mod tests {
             json!({"op": "sort", "commentary": "א"}),
             json!({"op": "sort", "base": "#כותרת1[א]"}),
             json!({"op": "note-plan", "base": [1], "commentary": "א"}),
+            json!({"op": "write-declaration", "channel": "פירוש"}),
+            json!({"op": "write-declaration", "text": "א"}),
         ] {
             let answer = answer(request);
             assert_eq!(answer["ok"], json!(false), "{answer}");

@@ -1,0 +1,47 @@
+# Weekly: has typst-layout moved upstream, or has typst/typst#5314 closed?
+#
+# Ksav compiles a patched copy of typst-layout 0.15.0
+# (ksav/engine/vendor/typst-layout) for the fixes behind #386 and #387, which
+# upstream has not released — see ksav/engine/vendor/README.md. A vendored
+# patch is a debt with a due date nobody watches: the due date is the day
+# upstream ships the fix or closes the issue. Both happen outside this
+# repository, so no push-triggered workflow can see them.
+#
+# This one runs on a schedule, asks crates.io and the GitHub API, and opens one
+# issue here (not a second while one is open). The check itself is
+# .github/scripts/upstream-watch.mjs; its logic is tested by
+# ksav/app/test/upstream-watch.test.mjs, the schedule and the token are not.
+
+name: upstream-watch
+
+on:
+  schedule:
+    # Mondays 06:17 UTC. An odd minute because every scheduled job in the world
+    # lands on the hour and the queue behind them is not where a check wants to
+    # be; nothing here is time-critical by more than a day.
+    - cron: "17 6 * * 1"
+  # So a person can ask the question before bumping anything.
+  workflow_dispatch:
+
+# Least privilege: it reads the vendored manifest and opens issues. `issues:
+# write` is what the default token needs granted — without it the run dies at
+# the POST with a 403.
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  watch:
+    name: typst-layout upstream watch
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+
+      - name: Ask crates.io and typst/typst#5314
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node .github/scripts/upstream-watch.mjs

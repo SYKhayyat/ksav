@@ -31,7 +31,7 @@ import { EXPORTS, saveAsLabel } from "./header";
 import { getLang, t, hasKey } from "./i18n";
 import { el, glyphBtn } from "./dom";
 import { icon } from "./icons";
-import { closeMenus } from "./panels";
+import { closeMenus, foldShellMenubar } from "./panels";
 import { keybindings, hintFor } from "./keyhint";
 import { actionName } from "./actions";
 import { askText } from "./formmodal";
@@ -207,6 +207,7 @@ export function prefetchMenuPlans(h: Here, items: readonly PlacedAction[]): void
 export function runPlaced(a: PlacedAction): void {
   abortMenuPrefetch();
   closeMenus();
+  foldShellMenubar();
   if (a.kind === "command") {
     void insertSnippet(a.command!.insert);
     return;
@@ -299,6 +300,7 @@ function docRow(id: string, title: string, desc: string, mark: string, active: b
         "data-doc": id,
         onClick: () => {
           closeMenus();
+          foldShellMenubar();
           voidAction("save_file", () => tabstrip.enterDoc(id));
         },
       },
@@ -312,6 +314,8 @@ function docRow(id: string, title: string, desc: string, mark: string, active: b
       t("openInNewTab"),
       (e: Event) => {
         e.stopPropagation();
+        closeMenus();
+        foldShellMenubar();
         voidAction("save_file", () => tabstrip.openInNewTab(id));
       },
       "menu-newtab",
@@ -359,6 +363,8 @@ export function extraRows(x: MenuExtra, r: MenuExtraRenderers): (Node | string)[
               t("closeDoc"),
               (e: Event) => {
                 e.stopPropagation();
+                closeMenus();
+                foldShellMenubar();
                 voidAction("save_file", () => closeOpenDoc(entry.id));
               },
               "menu-close",

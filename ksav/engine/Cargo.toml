@@ -195,3 +195,14 @@ lto = "thin"
 [profile.bench]
 inherits = "release"
 lto = false
+
+# The vendored typst-layout: upstream 0.15.0 plus the two fixes upstream has not
+# released yet (Ksav #386, #387 — upstream typst/typst#5314). The changes are
+# kept as a patch against the pristine crate in
+# `vendor/typst-layout.patch`; `vendor/README.md` says why and how to re-apply
+# them on a new version. All three Cargo roots (engine, wasm, app/src-tauri)
+# carry this same block so they compile one copy of the crate, and
+# `tests/vendored_layout.rs` fails if any lock file resolves typst-layout from
+# anywhere else.
+[patch.crates-io]
+typst-layout = { path = "vendor/typst-layout" }

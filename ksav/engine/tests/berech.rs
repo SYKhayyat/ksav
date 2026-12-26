@@ -226,3 +226,151 @@ fn the_edge_knee_has_no_text_on_the_far_side_of_its_neighbour() {
         "the edge knee put a word beyond its neighbour, which is the central knee"
     );
 }
+
+/// A central knee with a short commentary keeps every word beside the neighbour;
+/// with a long one it carries the remainder below. Both stay on the sheet (#65).
+#[test]
+fn a_central_knee_handles_short_and_long_commentary_inside_the_sheet() {
+    for (n, expect_tail) in [(8usize, false), (90usize, true)] {
+        let words: Vec<String> = (1..=n).map(|i| format!("מילה{i:03}")).collect();
+        let gemara = "גמרא ".repeat(18);
+        let cfg = DocConfig {
+            dir: "rtl".to_string(),
+            ..Default::default()
+        };
+        let doc = probe::layout(
+            &format!(
+                "#ברך(\n  \"{}\",\n  [{}],\n  רוחב: 30%,\n  מיקום: \"מרכז\",\n)\n",
+                words.join(" "),
+                gemara
+            ),
+            &cfg,
+        )
+        .unwrap_or_else(|d| panic!("did not compile: {d:?}"));
+        let runs = probe::text_runs(&doc);
+        let (page_w, page_h) = probe::page_sizes(&doc)[0];
+        let all: String = runs.iter().map(|r| r.text.clone()).collect();
+        for w in &words {
+            let count = all.matches(w).count();
+            assert_eq!(
+                count, 1,
+                "with {n} words, {w} appears {count} times and should appear once"
+            );
+        }
+        let gem: Vec<&probe::TextRun> = runs.iter().filter(|r| r.text.contains("גמרא")).collect();
+        let gem_bottom = gem.iter().map(|r| r.y).fold(f64::MIN, f64::max);
+        let words_below = runs
+            .iter()
+            .filter(|r| r.text.contains("מילה") && r.y > gem_bottom + 1.0)
+            .count();
+        assert_eq!(
+            words_below > 0,
+            expect_tail,
+            "with {n} words, {words_below} word run(s) fell below the neighbour \
+             (tail expected: {expect_tail})"
+        );
+        assert!(
+            runs.iter()
+                .all(|r| r.y <= page_h && r.x >= -1.0 && r.x + r.width <= page_w + 1.0),
+            "with {n} words something was laid outside the {page_w:.1}×{page_h:.1}pt sheet"
+        );
+    }
+}
+
+/// The central knee in both directions: the commentary runs down both sides of
+/// the block and on underneath it, whatever the reading direction.
+#[test]
+fn a_central_knee_holds_its_shape_in_rtl_and_ltr() {
+    for (dir, stem, neighbour) in [("rtl", "מילה", "גמרא"), ("ltr", "word", "gemara")] {
+        let words: Vec<String> = (1..=60).map(|i| format!("{stem}{i:03}")).collect();
+        let block = format!("{neighbour} ").repeat(18);
+        let cfg = DocConfig {
+            dir: dir.to_string(),
+            ..Default::default()
+        };
+        let doc = probe::layout(
+            &format!(
+                "#ברך(\n  \"{}\",\n  [{}],\n  רוחב: 30%,\n  מיקום: \"מרכז\",\n)\n",
+                words.join(" "),
+                block
+            ),
+            &cfg,
+        )
+        .unwrap_or_else(|d| panic!("{dir} did not compile: {d:?}"));
+        let runs = probe::text_runs(&doc);
+        let all: String = runs.iter().map(|r| r.text.clone()).collect();
+        for w in &words {
+            let count = all.matches(w).count();
+            assert_eq!(
+                count, 1,
+                "{dir}: {w} appears {count} times and should appear once"
+            );
+        }
+        let middle: Vec<&probe::TextRun> =
+            runs.iter().filter(|r| r.text.contains(neighbour)).collect();
+        let lo = middle.iter().map(|r| r.x).fold(f64::MAX, f64::min);
+        let hi = middle
+            .iter()
+            .map(|r| r.x + r.width)
+            .fold(f64::MIN, f64::max);
+        let top = middle.iter().map(|r| r.y).fold(f64::MAX, f64::min);
+        let mut left = 0usize;
+        let mut right = 0usize;
+        for r in runs.iter().filter(|r| r.text.contains(stem)) {
+            if (r.y - top).abs() >= 2.0 {
+                continue;
+            }
+            if r.x + r.width <= lo + 1.0 {
+                left += 1;
+            } else if r.x >= hi - 1.0 {
+                right += 1;
+            }
+        }
+        assert!(
+            left > 0 && right > 0,
+            "{dir}: {left} word(s) left of the neighbour and {right} right of it \
+             — a central knee needs text on both sides"
+        );
+        let last_y = probe::lines(&runs, 1.0)
+            .iter()
+            .find(|l| l.reading.contains(&words[words.len() - 1]))
+            .unwrap_or_else(|| panic!("{dir}: the last word printed nowhere"))
+            .y;
+        assert!(
+            last_y > top + 2.0,
+            "{dir}: the tail printed at y={last_y} and the neighbour starts at y={top}"
+        );
+    }
+}
+
+/// A table has no word boundary to cut at, so the knee refuses it and says
+/// why instead of silently dropping or flattening it. This is the
+/// word-granularity limit (#65, NOTES-PRIOR-ART §5c), pinned so a future
+/// rich-content route has to change this deliberately.
+#[test]
+fn a_table_in_the_commentary_is_refused_and_says_why() {
+    let cells: Vec<String> = (1..=16).map(|i| format!("מילה{i:03}")).collect();
+    let rows: Vec<String> = cells
+        .chunks(2)
+        .map(|pair| format!("[{}], [{}]", pair[0], pair[1]))
+        .collect();
+    let table = format!("#טבלה(עמודות: 2, {},)", rows.join(", "));
+    let gemara = "גמרא ".repeat(18);
+    let source = format!(
+        "#ברך(\n  [{}],\n  [{}],\n  רוחב: 30%,\n  מיקום: \"מרכז\",\n)\n",
+        table, gemara
+    );
+    let result = probe::layout(&source, &DocConfig::default());
+    let Err(diags) = result else {
+        panic!("a table in the commentary compiled — the knee has no word boundary to cut it at");
+    };
+    let text = diags
+        .iter()
+        .map(|d| format!("{d:?}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        text.contains("word boundary") || text.contains("מחרוזת מילים"),
+        "the refusal did not say why: {text}"
+    );
+}

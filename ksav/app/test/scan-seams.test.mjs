@@ -17,7 +17,8 @@ import {
   scan as scanSpans,
   scanMissCount,
 } from "../.tmp-test/spans.mjs";
-import { deferAllInlineNotes, scan as scanDeferred } from "../.tmp-test/deferred.mjs";
+import { scan as scanDeferred } from "../.tmp-test/deferred.mjs";
+import { deferAllNow as deferAllInlineNotes, stubNoteFlow } from "./fakenoteflow.mjs";
 import { isolateSpans } from "../.tmp-test/bidi.mjs";
 
 const doc = [
@@ -78,6 +79,8 @@ const projectDeferred = (s) => ({
 });
 
 export async function run() {
+  const flow = stubNoteFlow();
+  try {
   // ------------------------------------------------------- deferred notes
   {
     clearScanCache();
@@ -94,18 +97,11 @@ export async function run() {
   clearScanCache();
   scanDeferred(doc);
   check("deferred scan lexes the document once", scanMissCount(), 1);
-  // Bulk filing must not add a whole-document lex for every body it appends.
-  clearScanCache();
-  deferAllInlineNotes(`א#הערה[ראשונה] ב.`);
-  const oneBodyMisses = scanMissCount();
-  clearScanCache();
-  deferAllInlineNotes(`א#הערה[ראשונה] ב#הערה[שנייה] ג.`);
-  check("bulk filing scan count does not grow per body", scanMissCount(), oneBodyMisses);
-
-  // The cached model must keep the outer body opener when an earlier body has
-  // a nested command. A later filing then has to leave both bodies readable.
+  // Bulk filing is the engine's `noteflow defer-all` request now (#444): one
+  // request carries the document, and the answer's text still keeps the outer
+  // body opener when an earlier body has a nested command.
   {
-    const nested = deferAllInlineNotes(
+    const nested = await deferAllInlineNotes(
       `א#הערה[ראשונה #הדגשה[מודגש]] ב#הערה[שנייה] ג.`,
     );
     const filed = scanDeferred(nested.text);
@@ -121,19 +117,11 @@ export async function run() {
       "שנייה",
     );
 
-    // This is the mutation fence for the cache seam: changing the lookup back
-    // to `lastIndexOf` makes the nested fixture above look fine after a fresh
-    // scan, while leaving the model's cached opener wrong for the next filing.
-    const source = readFileSync(path.join(SRC, "deferred.ts"), "utf8");
-    const start = source.indexOf("function afterBodyInsertion(");
-    const seam = source.slice(start, source.indexOf("\n}\n\n/**", start));
+    // The view's half of the sweep is the request boundary.
+    const editor = readFileSync(path.join(SRC, "deferred-editor.ts"), "utf8");
     ok(
-      "body-cache seam takes the first outer opener",
-      seam.includes('entry.indexOf("[", nameClose + 1)'),
-    );
-    ok(
-      "body-cache seam does not search for a nested opener",
-      !seam.includes('entry.lastIndexOf("[")'),
+      "the editor asks the engine's noteflow defer-all",
+      /noteFlow\(text, "defer-all"/.test(editor),
     );
   }
 
@@ -156,5 +144,8 @@ export async function run() {
       bidiRejected = /different text/.test(String(error));
     }
     ok("bidi rejects a scan for different text", bidiRejected);
+  }
+  } finally {
+    flow.restore();
   }
 }

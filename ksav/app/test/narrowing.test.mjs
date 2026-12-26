@@ -34,7 +34,8 @@ import { wordsOf } from "../.tmp-test/words.mjs";
 import { stubWords } from "./fakewords.mjs";
 import { carried, inline, install } from "./noterows.mjs";
 import { notesIn } from "../.tmp-test/notes.mjs";
-import { stubHeadings, settleHeadings } from "./fakeheadings.mjs";
+import { headingEditHandler, settleHeadings } from "./fakeheadings.mjs";
+import { stubNarrowing, settleNarrowing } from "./fakenarrow.mjs";
 
 /** One edit, with the rows it leaves installed for the text it leaves. */
 const edited = (state, change, rowsFor) => {
@@ -65,8 +66,20 @@ export async function run() {
   // The headings are the engine's `headingedit headings` now (#442, #444): a
   // synchronous shelf read with the conservative empty list until it lands.
   // Install the answer for the fixture documents before asking about sections.
-  const headStub = stubHeadings();
+  const narrowStub = stubNarrowing({ headingEdit: headingEditHandler });
   await settleHeadings(DOC);
+  // A span is the engine's `narrowing` answer now: ask once and let it land
+  // before the synchronous reader asks for it.
+  const listOf = async (doc, scope, caret = null) => {
+    notesSpan(doc, scope, caret);
+    await settleNarrowing();
+    return notesSpan(doc, scope, caret);
+  };
+  const noteOf = async (doc, id) => {
+    noteSpan(doc, id);
+    await settleNarrowing();
+    return noteSpan(doc, id);
+  };
 
 // ------------------------------------------------------------ where it reaches
 
@@ -256,28 +269,33 @@ export async function run() {
   // cache synchronously; one ask fills it.
   const words = stubWords();
   await wordsOf("גוף ההערה");
-  const span = noteSpan(NOTES, "n1");
+  const span = await noteOf(NOTES, "n1");
   check("a pinned note's span is its body", NOTES.slice(span.from, span.to), "גוף ההערה");
   check("…titled by its words", span.title, "גוף ההערה");
   ok("…and it is a note span", span.kind === "note" && !span.gone);
-  check("an id nobody carries is gone", noteSpan(NOTES, "nope").gone, true);
-  ok("a gone span refuses even an insertion at its edge", reaches(noteSpan(NOTES, "nope"), 0, 0));
+  const goneNote = await noteOf(NOTES, "nope");
+  check("an id nobody carries is gone", goneNote.gone, true);
+  ok("a gone span refuses even an insertion at its edge", reaches(goneNote, 0, 0));
   words.restore();
 
+  await noteOf(NOTES, "n1");
   const state = EditorState.create({ doc: NOTES, extensions: [narrowing] }).update({ effects: setNarrow.of({ note: "n1" }) }).state;
   check("the state knows which note", narrowedNote(state), "n1");
   check("a section narrowing is not a note", narrowedNote(EditorState.create({ doc: DOC, extensions: [narrowing] }).update({ effects: setNarrow.of(spanAt(DOC, at("גוף הסימן השני")).anchor) }).state), null);
 
   const typed = edited(state, { from: body + 3, to: body + 3, insert: "XYZ" }, (rows) => carried(rows, body + 3, "XYZ"));
+  await noteOf(docOf(typed), "n1");
   check("typing inside grows the span", narrowedTo(typed).to - narrowedTo(typed).from, "גוף ההערה".length + 3);
   // The index is installed for one text at a time (#443): restore the rows of
   // the older state's text before reading its span.
   install(NOTES, notesRows());
+  await noteOf(NOTES, "n1");
   notOk("…and is not refused", changeReachesOut(narrowedTo(state), ChangeSet.of([{ from: body + 3, insert: "x" }], NOTES.length)));
   ok("an edit in the other note is refused", changeReachesOut(narrowedTo(state), ChangeSet.of([{ from: NOTES.indexOf("אחרת"), insert: "x" }], NOTES.length)));
   ok("typing at either edge of the body is inside", !reaches(span, span.from, span.from) && !reaches(span, span.to, span.to));
 
   const above = edited(state, { from: 0, to: 0, insert: "עוד טקסט " }, (rows) => carried(rows, 0, "עוד טקסט "));
+  await noteOf(docOf(above), "n1");
   check("text typed above moves the note with it", docOf(above).slice(narrowedTo(above).from, narrowedTo(above).to), "גוף ההערה");
 
   // The marker deleted, the way a writer does it in the other pane: the whole
@@ -285,9 +303,15 @@ export async function run() {
   const noteFrom = NOTES.indexOf("#הערה(");
   const goneText = NOTES.slice(0, noteFrom) + NOTES.slice(NOTES.indexOf(" אמצע"));
   const gone = edited(state, { from: noteFrom, to: NOTES.indexOf(" אמצע"), insert: "" }, () => [inline(goneText, "#הערה[", "אחרת")]);
+  await noteOf(docOf(gone), "n1");
   check("the marker deleted: the note is gone", narrowedTo(gone).gone, true);
   ok("…and an edit there is refused", changeReachesOut(narrowedTo(gone), ChangeSet.of([{ from: 0, insert: "x" }], gone.doc.length)));
-  check("…and it comes back when the marker does", narrowedTo(edited(gone, { from: noteFrom, to: noteFrom, insert: NOTES.slice(noteFrom, NOTES.indexOf(" אמצע")) }, () => notesRows())).gone, undefined);
+  const returned = edited(gone, { from: noteFrom, to: noteFrom, insert: NOTES.slice(noteFrom, NOTES.indexOf(" אמצע")) }, () => notesRows());
+  await noteOf(docOf(returned), "n1");
+  check("…and it comes back when the marker does", narrowedTo(returned).gone, undefined);
+  install(docOf(gone), [inline(docOf(gone), "#הערה[", "אחרת")]);
+  await noteOf(docOf(gone), "n1");
+  const goneReady = EditorState.create({ doc: docOf(gone), extensions: [narrowing] }).update({ effects: setNarrow.of({ note: "n1" }) }).state;
 
   // The decorations: inline (a note body is mid-line, where a block range
   // throws), covering exactly what is outside the body.
@@ -301,9 +325,10 @@ export async function run() {
     return out;
   };
   check("the note box hides everything but the body, with inline ranges", ranges(state), [[0, span.from, false], [span.to, NOTES.length, false]]);
-  const goneRanges = ranges(gone);
-  check("a gone note is one block that says so", goneRanges, [[0, gone.doc.length, true]]);
+  const goneRanges = ranges(goneReady);
+  check("a gone note is one block that says so", goneRanges, [[0, goneReady.doc.length, true]]);
   install("", []);
+  await noteOf("", "n1");
   const empty = EditorState.create({ doc: "", extensions: [narrowing] }).update({ effects: setNarrow.of({ note: "n1" }) }).state;
   check("…even in an empty document, where it is a widget at 0", ranges(empty), [[0, 0, true]]);
 
@@ -313,7 +338,7 @@ export async function run() {
     const LIST = "פתיחה #הערה[ראשונה] אמצע.\nשורה בלי הערות.\nועוד אחת #הערה[שנייה] וסוף.\nשורה אחרונה.";
     install(LIST, [inline(LIST, "#הערה[", "ראשונה"), inline(LIST, "#הערה[", "שנייה")]);
     const scope = { part: "notes" };
-    const list = notesSpan(LIST, scope);
+    const list = await listOf(LIST, scope);
     ok("a list of notes is a notes span", list.kind === "notes" && !list.empty);
     check("…of every body, in order", list.pieces.map((p) => LIST.slice(p.from, p.to)), ["ראשונה", "שנייה"]);
     check("…each remembering its marker", list.pieces.map((p) => p.marker), [LIST.indexOf("#הערה[ר"), LIST.indexOf("#הערה[ש")]);
@@ -327,7 +352,7 @@ export async function run() {
     // because until the engine answers, a list is *pending* and not empty
     // (`notesSpan` below, and `notewriting.test.mjs`).
     install("אין כאן הערות.", []);
-    const none = notesSpan("אין כאן הערות.", scope);
+    const none = await listOf("אין כאן הערות.", scope);
     ok("no notes at all is the empty span", none.empty === true && none.pieces.length === 0 && !none.pending);
     ok("…which refuses every edit", reaches(none, 0, 0));
     const pending = notesSpan("טרם נענה.", scope);
@@ -335,6 +360,7 @@ export async function run() {
     notOk("…and it does not refuse the writer's edit", reaches(pending, 0, 0));
 
     install(LIST, [inline(LIST, "#הערה[", "ראשונה"), inline(LIST, "#הערה[", "שנייה")]);
+    await listOf(LIST, scope);
     const st = EditorState.create({ doc: LIST, extensions: [narrowing] }).update({ effects: setNarrow.of({ notes: scope }) }).state;
     check("narrowed to the list, the state says so", narrowedTo(st).pieces.length, 2);
     const blocks = [];
@@ -354,6 +380,7 @@ export async function run() {
     check("…and none between notes", caretPiece(list, LIST.indexOf("שורה בלי")), null);
     const lit = st.update({ effects: setLeaderCaret.of(second.from + 2) }).state;
     const moved = edited(lit, { from: 0, to: 0, insert: "XX" }, (rows) => carried(rows, 0, "XX"));
+    await listOf(docOf(moved), scope, second.from + 4);
     check("the leader's caret moves with text typed above it", moved.field(leaderCaret), second.from + 4);
     check("…and still picks the same note", moved.doc.sliceString(caretPiece(narrowedTo(moved), moved.field(leaderCaret)).from, caretPiece(narrowedTo(moved), moved.field(leaderCaret)).to), "שנייה");
   }
@@ -368,15 +395,17 @@ export async function run() {
       inline(NEST, "#הערה[", "אחרת"),
     ]);
     const scope = { part: "notes", under: "caret" };
-    const away = notesSpan(NEST, scope, NEST.indexOf("גוף"));
+    const away = await listOf(NEST, scope, NEST.indexOf("גוף"));
     ok("a caret in no note is an empty list that knows why", away.empty === true && away.away === true, away);
-    ok("…and so is no caret at all", notesSpan(NEST, scope, null).away === true);
-    const inOuter = notesSpan(NEST, scope, NEST.indexOf("חיצונית") + 1);
+    ok("…and so is no caret at all", (await listOf(NEST, scope, null)).away === true);
+    const inOuter = await listOf(NEST, scope, NEST.indexOf("חיצונית") + 1);
     check("a caret in a note: the notes on that note", inOuter.pieces.map((p) => NEST.slice(p.from, p.to)), ["פנימית"]);
-    const inOther = notesSpan(NEST, scope, NEST.indexOf("אחרת") + 1);
+    const inOther = await listOf(NEST, scope, NEST.indexOf("אחרת") + 1);
     ok("a note with no notes on it is empty, but not away", inOther.empty === true && !inOther.away, inOther);
+    await listOf(NEST, scope, null);
     let st = EditorState.create({ doc: NEST, extensions: [narrowing] }).update({ effects: setNarrow.of({ notes: scope }) }).state;
     ok("narrowed with no leader caret yet, the box is away", narrowedTo(st).away === true);
+    await listOf(NEST, scope, NEST.indexOf("חיצונית") + 1);
     st = st.update({ effects: setLeaderCaret.of(NEST.indexOf("חיצונית") + 1) }).state;
     check("the leader's caret arriving opens the list", narrowedTo(st).pieces.length, 1);
 
@@ -414,9 +443,11 @@ export async function run() {
     const inFirst = TWO.indexOf("חיצונית") + 1;
     const inSecond = TWO.indexOf("שנייה") + 1;
     const bodies = (span) => span.pieces.map((p) => TWO.slice(p.from, p.to));
+    const firstSpan = await listOf(TWO, scope, inFirst);
+    const secondSpan = await listOf(TWO, scope, inSecond);
     check(
       "two boxes on one scope under different notes show their own notes",
-      [bodies(notesSpan(TWO, scope, inFirst)), bodies(notesSpan(TWO, scope, inSecond))],
+      [bodies(firstSpan), bodies(secondSpan)],
       [["פנימית"], ["נוספת"]],
     );
     const whole = wholeListCount();
@@ -428,5 +459,5 @@ export async function run() {
     check("with neither list made whole again for the other's read", wholeListCount() - whole, 0);
   }
 }
-headStub.restore();
+narrowStub.restore();
 }

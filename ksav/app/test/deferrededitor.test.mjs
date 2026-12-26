@@ -18,6 +18,7 @@ import { check, ok, notOk, fakeView, installChrome } from "./harness.mjs";
 import { jumpDeferred, deferHere, recallHere, deferAll } from "../.tmp-test/deferred-editor.mjs";
 import { scan } from "../.tmp-test/deferred.mjs";
 import * as runtime from "../.tmp-test/runtime.mjs";
+import { stubNoteFlow } from "./fakenoteflow.mjs";
 
 /** Where in `doc` the caret should sit — the offset just after `mark`. */
 const at = (doc, mark) => doc.indexOf(mark) + mark.length;
@@ -79,6 +80,7 @@ function stubDeferred() {
 export async function run() {
   const chrome = installChrome();
   const deferred = stubDeferred();
+  const flow = stubNoteFlow();
   try {
   // ------------------------------------------------ walking between the halves
 
@@ -158,6 +160,7 @@ export async function run() {
   {
     const v = fakeView(INLINE, at(INLINE, "#הערה[עיין"));
     ok("an inline note can be exiled", deferHere(v));
+    await settle();
     ok("a marker is left behind", /#הערה_בשם\(/.test(v.text()));
     ok("and the prose has moved to a definition", /#גוף_הערה\(/.test(v.text()));
     notOk("the inline form is gone", /#הערה\[/.test(v.text()));
@@ -166,6 +169,7 @@ export async function run() {
     // and it is the property that would break silently under a bad offset.
     const back = fakeView(v.text(), v.text().indexOf("#הערה_בשם") + 3);
     ok("and it comes back", recallHere(back));
+    await settle();
     ok("as an inline note again", /#הערה\[עיין שם\]/.test(back.text()));
     notOk("with no definition left over", /#גוף_הערה/.test(back.text()));
   }
@@ -183,6 +187,7 @@ export async function run() {
     const doc = "פתיחה אמצע סוף.\n";
     const v = fakeView(doc, 6);
     ok("a new deferred note can be started from nothing", deferHere(v));
+    await settle();
     ok("with a marker at the caret", v.text().includes("#הערה_בשם("));
     ok("and a body to type into", v.text().includes("#גוף_הערה("));
   }
@@ -204,6 +209,7 @@ export async function run() {
     const doc = `א#הערה[ראשונה] ב#הערה[שנייה] ג#הערה[שלישית].\n`;
     const v = fakeView(doc, 0);
     ok("every inline note can be exiled at once", deferAll(v));
+    await settle();
     check("three markers", (v.text().match(/#הערה_בשם\(/g) ?? []).length, 3);
     check("three bodies", (v.text().match(/#גוף_הערה\(/g) ?? []).length, 3);
     ok("and the count is reported to the writer", chrome.status().includes("3"));
@@ -223,6 +229,7 @@ export async function run() {
     check("and rewrites nothing", v.text(), PAIR);
   }
   } finally {
+    flow.restore();
     deferred.restore();
     chrome.restore();
   }

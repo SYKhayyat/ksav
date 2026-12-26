@@ -30,6 +30,7 @@ import * as narrowing from "../.tmp-test/narrowing.mjs";
 import { windowOpened } from "../.tmp-test/docswitch.mjs";
 import { noteIndexLanded, notesIn } from "../.tmp-test/notes.mjs";
 import { install, inline } from "./noterows.mjs";
+import { stubNarrowing } from "./fakenarrow.mjs";
 import { srcOf } from "./source.mjs";
 
 /** Each box as its mode and scope, in tree order. */
@@ -92,6 +93,7 @@ export async function run() {
   const wasViews = [...panestate.paneViewEntries()];
   const wasDoc = runtime.currentDoc;
   panestate.wirePanes(WIRING);
+  const narrowStub = stubNarrowing();
 
   try {
     // ------------------------------------------- the default window, derived again
@@ -299,6 +301,8 @@ export async function run() {
 
       install(doc, [inline(doc, "#הערה[", "ראשונה"), inline(doc, "#הערה[", "שנייה")]);
       check("the answer describes both of the document's notes", notesIn(doc).length, 2);
+      narrowing.notesSpan(doc, { part: "notes" });
+      for (let i = 0; i < 20; i += 1) await Promise.resolve();
       const after = st.update({ effects: noteIndexLanded.of(null) }).state;
       const redrawn = after.field(narrowing.hiding);
       ok(
@@ -369,6 +373,7 @@ export async function run() {
       );
     }
   } finally {
+    narrowStub.restore();
     panestate.forgetPaneViews();
     for (const [id, v] of wasViews) panestate.registerPaneView(id, v);
     panestate.setPaneTree(wasTree);

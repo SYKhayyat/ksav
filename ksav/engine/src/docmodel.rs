@@ -1168,34 +1168,41 @@ fn arg_name(arg: &str) -> Option<&str> {
     }
 }
 
-struct Ref {
-    name: String,
-    from: usize,
-    to: usize,
-    name_from: usize,
-    name_to: usize,
-    kind: Option<String>,
-    rest: String,
-    lang: &'static str,
-    hash: bool,
+pub(crate) struct Ref {
+    pub(crate) name: String,
+    pub(crate) from: usize,
+    pub(crate) to: usize,
+    pub(crate) name_from: usize,
+    pub(crate) name_to: usize,
+    pub(crate) kind: Option<String>,
+    pub(crate) rest: String,
+    pub(crate) lang: &'static str,
+    pub(crate) hash: bool,
 }
 
-struct Def {
-    name: String,
-    from: usize,
-    to: usize,
-    name_from: usize,
-    name_to: usize,
-    body_from: usize,
-    body_to: usize,
-    lang: &'static str,
-    hash: bool,
+pub(crate) struct Def {
+    pub(crate) name: String,
+    pub(crate) from: usize,
+    pub(crate) to: usize,
+    pub(crate) name_from: usize,
+    pub(crate) name_to: usize,
+    pub(crate) body_from: usize,
+    pub(crate) body_to: usize,
+    pub(crate) lang: &'static str,
+    pub(crate) hash: bool,
 }
 
-struct Deferred {
-    refs: Vec<Ref>,
-    defs: Vec<Def>,
-    region: Option<(usize, usize, usize, usize)>,
+pub(crate) struct Deferred {
+    pub(crate) refs: Vec<Ref>,
+    pub(crate) defs: Vec<Def>,
+    pub(crate) region: Option<(usize, usize, usize, usize)>,
+}
+
+/// The deferred marker and body calls of a text, as the editing service reads them.
+pub(crate) fn deferred_of(text: &str) -> Deferred {
+    let facts = scan_bytes(text, false);
+    let cs = calls(text, &facts);
+    deferred_scan(text, &facts, &cs)
 }
 
 fn deferred_scan(text: &str, facts: &Facts, calls: &[Call]) -> Deferred {
@@ -2756,6 +2763,7 @@ pub fn heading_edit_request(input: &str) -> Reply {
                         "nameTo": byte_to_utf16(text, h.name_to),
                         "argsFrom": h.args.map(|a| byte_to_utf16(text, a.0)),
                         "argsTo": h.args.map(|a| byte_to_utf16(text, a.1)),
+                        "sectionEnd": byte_to_utf16(text, section_end(text.len(), &facts, h, &hs)),
                     })
                 })
                 .collect();
@@ -3007,11 +3015,16 @@ fn json_span_text(
         }
         let ordinal = numbered.get(&(n.from, n.to)).copied().unwrap_or(0);
         let label = format!("{} {}", n.series, ordinal).trim().to_string();
+        let def = n.deferred.as_ref().and_then(|d| d.def.as_ref()).map(
+            |r| json!({ "from": byte_to_utf16(text, r.start), "to": byte_to_utf16(text, r.end) }),
+        );
         pieces.push(json!({
             "from": byte_to_utf16(text, n.body_from),
             "to": byte_to_utf16(text, n.body_to),
             "marker": byte_to_utf16(text, n.from),
+            "markerTo": byte_to_utf16(text, n.to),
             "label": label,
+            "def": def,
         }));
         last = Some((n.body_from, n.body_to));
     }
@@ -3026,6 +3039,24 @@ fn json_span_text(
     json!({
         "from": from, "to": to, "anchor": from, "title": "", "kind": "notes", "pieces": pieces,
     })
+}
+
+/// Does a note's head carry `מזהה: "id"`? A pin written without the space after
+/// the colon is the same pin (`subrange.ts::pinnedNote`).
+fn has_note_id(head: &str, id: &str) -> bool {
+    let key = "מזהה:";
+    let mut rest = head;
+    while let Some(at) = rest.find(key) {
+        let mut after = &rest[at + key.len()..];
+        after = after.trim_start();
+        if let Some(quoted) = after.strip_prefix('"') {
+            if quoted.starts_with(id) && quoted[id.len()..].starts_with('"') {
+                return true;
+            }
+        }
+        rest = &rest[at + key.len()..];
+    }
+    false
 }
 
 /// `narrowing`: `{text, op?}` — `notes` (a scope's note span) or `note` (the
@@ -3044,9 +3075,8 @@ pub fn narrowing_request(input: &str) -> Reply {
     match op {
         "note" => {
             let id = v.get("id").and_then(Value::as_str).unwrap_or("");
-            let arg = format!("מזהה: \"{id}\"");
             let found = notes.iter().find(|n| {
-                n.has_body && n.deferred.is_none() && text[n.from..n.body_from].contains(&arg)
+                n.has_body && n.deferred.is_none() && has_note_id(&text[n.from..n.body_from], id)
             });
             let Some(n) = found else {
                 return Reply::ok(json!({
@@ -3114,9 +3144,10 @@ pub fn narrowing_request(input: &str) -> Reply {
                 .and_then(Value::as_u64)
                 .and_then(|c| utf16_to_byte(text, c as usize));
             let pinned = if under != "all" && under != "caret" {
-                let arg = format!("מזהה: \"{under}\"");
                 notes.iter().position(|n| {
-                    n.has_body && n.deferred.is_none() && text[n.from..n.body_from].contains(&arg)
+                    n.has_body
+                        && n.deferred.is_none()
+                        && has_note_id(&text[n.from..n.body_from], under)
                 })
             } else {
                 None
@@ -3404,7 +3435,7 @@ pub fn styles_request(input: &str) -> Reply {
                 let Some(&si) = names.get(c.name.as_str()) else {
                     continue;
                 };
-                if !c.hash || pos < c.from || pos > c.to {
+                if !c.hash || pos < c.from || pos >= c.to {
                     continue;
                 }
                 // Innermost call wins; the definition itself does not count.
@@ -3431,6 +3462,8 @@ pub fn styles_request(input: &str) -> Reply {
             } else if !n.chars().next().is_some_and(is_name_start_c) || name_end_s(n, 0) != n.len()
             {
                 Some("styleNameBad")
+            } else if RESERVED_STYLE_NAMES.contains(&n) {
+                Some("styleNameReserved")
             } else if taken.contains(&n) {
                 Some("styleNameTaken")
             } else {
@@ -3441,6 +3474,14 @@ pub fn styles_request(input: &str) -> Reply {
         other => Reply::fail(format!("styles: unknown operation {other}")),
     }
 }
+
+/// Typst's keywords, which have the shape of an identifier and cannot be bound
+/// by `let`. A style named one of these compiles nowhere, and `_` is a discard
+/// pattern rather than a name.
+const RESERVED_STYLE_NAMES: &[&str] = &[
+    "_", "as", "auto", "break", "continue", "context", "else", "false", "for", "if", "import",
+    "in", "include", "let", "none", "not", "or", "and", "return", "set", "show", "true", "while",
+];
 
 /// A call's depth among the other calls, by counting enclosing ranges.
 fn c_depths(calls: &[Call], c: &Call) -> usize {
@@ -4298,6 +4339,12 @@ mod tests {
         let req = json!({"text": text, "op": "name-error", "name": "דבר", "taken": ["דבר"]});
         let answer = value(styles_request(&req.to_string()));
         assert_eq!(answer["error"], "styleNameTaken");
+        let req = json!({"text": text, "op": "name-error", "name": "let", "taken": []});
+        let answer = value(styles_request(&req.to_string()));
+        assert_eq!(answer["error"], "styleNameReserved");
+        let req = json!({"text": text, "op": "name-error", "name": "letter", "taken": []});
+        let answer = value(styles_request(&req.to_string()));
+        assert_eq!(answer["error"], Value::Null);
     }
 
     #[test]

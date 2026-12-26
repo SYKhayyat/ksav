@@ -14,6 +14,7 @@ import * as runtime from "./runtime";
 import * as structure from "./structure";
 import * as heads from "./headings";
 import * as styles from "./styles";
+import * as fonts from "./fonts";
 import { ALIGN_ORDER, BUNDLED_FONTS, settings } from "./settings";
 import { edgeAt } from "./alignment";
 import { onEditAnswer } from "./edits";
@@ -649,7 +650,11 @@ export function fontBoxes(): HTMLElement {
     "aria-label": t("fontFace"),
   });
   font.append(el("option", { value: "" }, [t("fontDefault")]));
-  for (const f of BUNDLED_FONTS) font.append(el("option", { value: f }, [f]));
+  // Same list the settings drawer builds, so a font attached to the document
+  // is offered here too (#506). The ribbon used to loop over `BUNDLED_FONTS`
+  // alone, which left an attached family pickable in Settings and absent here.
+  const assets = runtime.currentDoc?.assets ?? [];
+  for (const f of fonts.fontOptions(BUNDLED_FONTS, assets)) font.append(el("option", { value: f.name }, [f.name]));
   font.addEventListener("change", () => {
     if (font.value) void insertSnippet(`#גופן_שונה(${typstString(font.value)})[|]`);
     runtime.view?.focus();

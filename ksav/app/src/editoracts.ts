@@ -280,17 +280,24 @@ export function structureKeymap(): KeyBinding[] {
   for (const mode of ["whole", "body"] as const) {
     const key = kb[mode === "whole" ? "selectTagWhole" : "selectTagBody"];
     if (!key) continue;
-    out.push({
-      key,
-      run: (view) => {
-        const tag = tagAroundCaret(view.state);
-        if (!tag) return false;
-        selectTag(view, tag, mode);
-        return true;
-      },
-    });
+    out.push({ key, run: (view) => selectTagAtCaret(view, mode) });
   }
   return out;
+}
+
+/**
+ * Select the tag around the caret, whole or body.
+ *
+ * The one body behind both the keymap above and the two entries in the action
+ * registry (#499), so a click in Help, a palette row and a rebound chord all
+ * make the same selection the key does. Returns whether there was a tag to
+ * select: a caret in ordinary prose declines, as it does from the key.
+ */
+export function selectTagAtCaret(view: EditorView, mode: "whole" | "body"): boolean {
+  const tag = tagAroundCaret(view.state);
+  if (!tag) return false;
+  selectTag(view, tag, mode);
+  return true;
 }
 
 /**

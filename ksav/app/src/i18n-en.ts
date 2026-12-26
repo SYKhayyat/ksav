@@ -931,6 +931,7 @@ export const EN: Dict = {
   images: "Images",
   addFont: "Add a font\u2026",
   assetTooBig: "That file is too large ({0}) \u2014 the limit is {1}.",
+  assetNoRoom: "Not enough storage space to attach \"{0}\" \u2014 nothing was attached. Delete documents or images to free space, then try again.",
   removeAsset: "Remove",
   assetsTitle: "Files in this document",
   noAssets: "No attached files.",

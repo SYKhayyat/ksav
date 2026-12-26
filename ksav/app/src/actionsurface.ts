@@ -35,7 +35,7 @@ import { docTextNow, editStyleHere } from "./ribbon";
 import { docTextOf } from "./spans";
 import { foldAll, unfoldAll } from "@codemirror/language";
 import { healAll } from "./bracket-lint";
-import { insertFold, hideBlockHere, hideLineHere, hiddenBreak, makeListHere, addContentsHere, foldToLevel, foldListsToDepth, runStructureAction, runStructureActionWhenReady, entityAct } from "./editoracts";
+import { insertFold, hideBlockHere, hideLineHere, hiddenBreak, makeListHere, addContentsHere, foldToLevel, foldListsToDepth, runStructureAction, runStructureActionWhenReady, entityAct, selectTagAtCaret } from "./editoracts";
 import { insertSnippet, insertCommand, docLang } from "./insertion";
 import { jumpDeferred, deferHere, recallHere, deferAll, inlineAll, sortDeferredBodies } from "./deferred-editor";
 import { openSortCommentary, openTransferHeadings } from "./linked";
@@ -107,6 +107,11 @@ export const BUILT_IN: { id: string; run: (v: EditorView) => boolean }[] = [
   // **no action behind it** is a chord that silently does nothing, which is how
   // `Ctrl-Alt-Shift-M` appeared to be a dead key rather than a missing one.
   { id: "minimap", run: () => (toggleMinimap(), true) },
+  // #499 — the two tag selections shipped in `DEFAULT_KEYS` and appeared in Help
+  // and the shortcut card, but had no entry here, so they could be neither
+  // rebound nor run from their Help rows. Same body the keymap calls.
+  { id: "selectTagWhole", run: (v) => selectTagAtCaret(v, "whole") },
+  { id: "selectTagBody", run: (v) => selectTagAtCaret(v, "body") },
   {
     id: "tieredNote",
     run: () => {

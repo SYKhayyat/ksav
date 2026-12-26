@@ -7,7 +7,7 @@
 // stopped compiling. The name is a Typst string literal and goes through the
 // shared escaper, the way every other panel's argument does.
 
-import { check, ok } from "./harness.mjs";
+import { check, ok, notOk } from "./harness.mjs";
 import { imageCall } from "../.tmp-test/assets.mjs";
 
 export async function run() {
@@ -28,5 +28,44 @@ export async function run() {
   {
     const out = imageCall("a\\b.png");
     ok("a backslash is doubled, not left to escape the next letter", out.includes('a\\\\b.png'), out);
+  }
+
+  {
+    // #504 — an attach refused for lack of storage said "your text is not being
+    // saved", which is about a save, not an attachment. Nothing happened to the
+    // document's text, so the message must say the attachment did not happen.
+    const { attachAsset } = await import("../.tmp-test/assets.mjs");
+    const runtime = await import("../.tmp-test/runtime.mjs");
+    const { DICTS, setLang } = await import("../.tmp-test/i18n.mjs");
+    const nav = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+    const doc = Object.getOwnPropertyDescriptor(globalThis, "document");
+    const status = { textContent: "", className: "", title: "", removeAttribute() {} };
+    Object.defineProperty(globalThis, "navigator", {
+      value: { storage: { estimate: async () => ({ usage: 995, quota: 1000 }) } },
+      configurable: true,
+    });
+    Object.defineProperty(globalThis, "document", {
+      value: { getElementById: (id) => (id === "status" ? status : null) },
+      configurable: true,
+    });
+    setLang("en");
+    try {
+      runtime.setCurrentDoc({ id: "asset-refusal", title: "t", body: "", updated: 1, assets: [] });
+      const out = await attachAsset({ name: "pic.png", size: 100 }, "image");
+      check("a refused attach returns null", out, null);
+      check(
+        "...and says the attachment did not happen",
+        status.textContent,
+        DICTS.en.assetNoRoom.replace("{0}", "pic.png"),
+      );
+      notOk(
+        "...and never says the document's text is not being saved",
+        status.textContent.includes(DICTS.en.storageFull),
+      );
+    } finally {
+      if (nav) Object.defineProperty(globalThis, "navigator", nav);
+      if (doc) Object.defineProperty(globalThis, "document", doc);
+      setLang("he");
+    }
   }
 }

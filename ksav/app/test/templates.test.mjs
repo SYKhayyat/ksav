@@ -6,8 +6,9 @@
 // cannot draw: `buildHeader` maps the list and `startFromTemplate` reads
 // `body` off each entry.
 
-import { check, ok } from "./harness.mjs";
+import { check, ok, installChrome, fakeView } from "./harness.mjs";
 import * as templates from "../.tmp-test/templates.mjs";
+import * as runtime from "../.tmp-test/runtime.mjs";
 
 function withStorage(value, fn) {
   const before = globalThis.localStorage;
@@ -74,5 +75,55 @@ export async function run() {
         }
       }),
     );
+  }
+
+  {
+    // #508 — a template saved only its body, so an English document's template
+    // opened in the previous document's direction and lost its own `#let`s.
+    withStorage(undefined, () => {
+      runtime.setCurrentDoc({
+        id: "tpl-src",
+        title: "t",
+        body: "",
+        assets: [],
+        updated: 1,
+        config: { dir: "ltr" },
+        customCommands: "#let דגש(x) = strong(x)",
+      });
+      runtime.setView(fakeView("שלום"));
+      ok("saving a template succeeds", templates.rememberTemplate("אנגלית"));
+      const back = templates.userTemplates();
+      check("the template keeps the document's direction", back.at(-1)?.dir, "ltr");
+      check(
+        "and carries the document's own commands",
+        back.at(-1)?.customCommands,
+        "#let דגש(x) = strong(x)",
+      );
+    });
+
+    // A hand-edited maze: an unknown direction is no direction, not a crash.
+    check(
+      "an impossible direction is not read back",
+      withStorage(JSON.stringify([{ id: "u1", name: "n", body: "b", dir: "sideways" }]), () =>
+        templates.userTemplates()[0].dir,
+      ),
+      undefined,
+    );
+  }
+
+  {
+    // Loading a user template puts the document in the direction the template
+    // was written in, through the same wired write as a built-in one.
+    const chrome = installChrome();
+    try {
+      let written = null;
+      templates.wireTemplates({ setSetting: (k, v) => { written = [k, v]; } });
+      runtime.setCurrentDoc({ id: "tpl-dst", title: "t", body: "", assets: [], updated: 1, config: { dir: "rtl" } });
+      runtime.setView(fakeView(""));
+      await templates.loadUserTemplate({ id: "u1", name: "אנגלית", body: "hello", dir: "ltr" }, { inPlace: true });
+      check("loading a template applies its direction", written, ["dir", "ltr"]);
+    } finally {
+      chrome.restore();
+    }
   }
 }

@@ -49,18 +49,39 @@ export const templatesWiring = W.get;
  * first thing a new writer does. Anything else gets a document of its own,
  * placed by `openIn` like every other way in.
  */
-export async function startFromTemplate(body: string, title?: string, inPlace = false) {
+export async function startFromTemplate(
+  body: string,
+  title?: string,
+  inPlace = false,
+  customCommands?: string,
+) {
   closeMenus();
   // `inPlace` is for the untouched first-run welcome document, which is not
   // empty and is not the writer's sefer either: the welcome overlay's template
   // buttons replace it rather than opening a second document beside it.
   if (inPlace || runtime.docText().trim() === "") {
     loadBody(body);
+    applyCustomCommands(customCommands);
     return;
   }
   if (!(await saveBeforeLeaving())) return;
-  const doc = await docs.createDoc(title?.trim() || t("untitled"), body);
+  const doc = await docs.createDoc(title?.trim() || t("untitled"), body, [], customCommands);
   await enterDoc(doc.id);
+}
+
+/**
+ * Give the document on screen the template's own `#let` definitions.
+ *
+ * A template saved from a document that carried local commands opens with them
+ * (#508), so its body does not lose the names it was written with. Only set
+ * when there is something to set: an ordinary document keeps using the app-wide
+ * definitions.
+ */
+function applyCustomCommands(customCommands: string | undefined): void {
+  if (!customCommands?.trim()) return;
+  const doc = runtime.currentDoc;
+  if (!doc) return;
+  runtime.setCurrentDoc({ ...doc, customCommands });
 }
 /**
  * Load a template, and put the document in the direction it was written for.
@@ -112,6 +133,15 @@ interface UserTemplate {
   id: string;
   name: string;
   body: string;
+  /**
+   * The direction the document was written in (#508).
+   *
+   * Optional because templates saved by an older build have none; loading one
+   * of those leaves the direction alone rather than guessing.
+   */
+  dir?: "ltr" | "rtl";
+  /** The document's own `#let` definitions, when it carried any (#508). */
+  customCommands?: string;
 }
 export function userTemplates(): UserTemplate[] {
   try {
@@ -120,14 +150,25 @@ export function userTemplates(): UserTemplate[] {
     // used to come straight through and crash the menu on `.map`, and an entry
     // with no body opened an undefined document.
     if (!Array.isArray(raw)) return [];
-    return raw.filter(
-      (u): u is UserTemplate =>
-        !!u &&
-        typeof u === "object" &&
-        typeof u.id === "string" &&
-        typeof u.name === "string" &&
-        typeof u.body === "string",
-    );
+    return raw
+      .filter(
+        (u): u is UserTemplate =>
+          !!u &&
+          typeof u === "object" &&
+          typeof u.id === "string" &&
+          typeof u.name === "string" &&
+          typeof u.body === "string",
+      )
+      .map((u) => {
+        // Read the two optional fields defensively: a hand-edited profile can
+        // carry anything, and a `dir` that is not a direction is no direction.
+        const out: UserTemplate = { id: u.id, name: u.name, body: u.body };
+        const dir = (u as { dir?: unknown }).dir;
+        if (dir === "ltr" || dir === "rtl") out.dir = dir;
+        const custom = (u as { customCommands?: unknown }).customCommands;
+        if (typeof custom === "string" && custom.trim()) out.customCommands = custom;
+        return out;
+      });
   } catch {
     // silent: templates this build cannot parse are no user templates, and the
     // built-in set still stands.
@@ -152,9 +193,47 @@ export async function saveAsTemplate() {
   closeMenus();
   const name = await askText(t("templateName"));
   if (!name) return;
+  if (rememberTemplate(name)) rerenderChrome();
+}
+
+/**
+ * Save the open document as a user template under `name`.
+ *
+ * The body alone is not the document: its direction and its own `#let`
+ * definitions travel with it (#508), or a template written in an English
+ * document opens in the previous document's direction, and one whose body
+ * calls a local command opens with the name undefined.
+ */
+export function rememberTemplate(name: string): boolean {
   const list = userTemplates();
-  list.push({ id: "u" + performance.now().toString(36), name, body: docTextOf(runtime.view.state.doc) });
-  if (saveUserTemplates(list)) rerenderChrome();
+  const rec: UserTemplate = {
+    id: "u" + performance.now().toString(36),
+    name,
+    body: docTextOf(runtime.view.state.doc),
+    dir: docConfig().dir,
+  };
+  const custom = runtime.currentDoc?.customCommands;
+  if (custom?.trim()) rec.customCommands = custom;
+  list.push(rec);
+  return saveUserTemplates(list);
+}
+
+/**
+ * Open a user template, direction and local commands included.
+ *
+ * The built-in path applies the template's `lang` through `loadTemplate`; a
+ * user template carries its own direction instead of a language, so it gets the
+ * same treatment here. Directing through `startFromTemplate` alone left both
+ * behind.
+ */
+export async function loadUserTemplate(tpl: UserTemplate, opts: { inPlace?: boolean } = {}) {
+  await startFromTemplate(tpl.body, tpl.name, opts.inPlace, tpl.customCommands);
+  if (tpl.dir && docConfig().dir !== tpl.dir) {
+    // Same wired write and same reason as `loadTemplate`: setting the field
+    // alone leaves the source pane and the preview disagreeing about direction.
+    templatesWiring().setSetting("dir", tpl.dir);
+    rerenderChrome();
+  }
 }
 export function deleteUserTemplate(id: string) {
   if (saveUserTemplates(userTemplates().filter((u) => u.id !== id))) rerenderChrome();

@@ -222,50 +222,80 @@ fn args_ignored(text: &str, facts: &Facts) -> HashMap<usize, usize> {
     ignored
 }
 
+/// The ignored ranges and closer map argument splitting reads, built once for
+/// a text and reused across every call.
+///
+/// `split_args` built both maps for every call, so a loop over a list — one
+/// call per heading, one per deferred marker — walked every closer, string and
+/// comment in the document for each row and was quadratic in the document.
+pub(crate) struct ArgSplitter {
+    ignored: HashMap<usize, usize>,
+    closes: HashMap<usize, usize>,
+}
+
+impl ArgSplitter {
+    pub(crate) fn new(text: &str, facts: &Facts) -> Self {
+        Self {
+            ignored: args_ignored(text, facts),
+            closes: facts.closes.iter().copied().collect(),
+        }
+    }
+
+    pub(crate) fn close_of(&self, open: usize) -> Option<usize> {
+        self.closes.get(&open).copied()
+    }
+
+    pub(crate) fn split_raw(&self, text: &str, from: usize, to: usize) -> Vec<(usize, usize)> {
+        let bytes = text.as_bytes();
+        let mut out = Vec::new();
+        let mut start = from;
+        let mut depth: usize = 0;
+        let mut i = from;
+        while i < to {
+            if let Some(&end) = self.ignored.get(&i) {
+                i = end.min(to);
+                continue;
+            }
+            if let Some(&close) = self.closes.get(&i) {
+                if close < to {
+                    i = close + 1;
+                    continue;
+                }
+            }
+            match bytes.get(i) {
+                Some(b'[' | b'(' | b'{') => depth += 1,
+                Some(b']' | b')' | b'}') => depth = depth.saturating_sub(1),
+                Some(b',') if depth == 0 => {
+                    out.push((start, i));
+                    start = i + 1;
+                }
+                _ => {}
+            }
+            i += 1;
+        }
+        out.push((start, to));
+        out
+    }
+
+    pub(crate) fn split(&self, text: &str, from: usize, to: usize) -> Vec<(usize, usize)> {
+        self.split_raw(text, from, to)
+            .into_iter()
+            .filter(|&(a, b)| !text[a..b].trim().is_empty())
+            .collect()
+    }
+}
+
 pub(crate) fn split_args_raw(
     text: &str,
     facts: &Facts,
     from: usize,
     to: usize,
 ) -> Vec<(usize, usize)> {
-    let ignored = args_ignored(text, facts);
-    let closes: HashMap<usize, usize> = facts.closes.iter().copied().collect();
-    let bytes = text.as_bytes();
-    let mut out = Vec::new();
-    let mut start = from;
-    let mut depth: usize = 0;
-    let mut i = from;
-    while i < to {
-        if let Some(&end) = ignored.get(&i) {
-            i = end.min(to);
-            continue;
-        }
-        if let Some(&close) = closes.get(&i) {
-            if close < to {
-                i = close + 1;
-                continue;
-            }
-        }
-        match bytes.get(i) {
-            Some(b'[' | b'(' | b'{') => depth += 1,
-            Some(b']' | b')' | b'}') => depth = depth.saturating_sub(1),
-            Some(b',') if depth == 0 => {
-                out.push((start, i));
-                start = i + 1;
-            }
-            _ => {}
-        }
-        i += 1;
-    }
-    out.push((start, to));
-    out
+    ArgSplitter::new(text, facts).split_raw(text, from, to)
 }
 
 pub(crate) fn split_args(text: &str, facts: &Facts, from: usize, to: usize) -> Vec<(usize, usize)> {
-    split_args_raw(text, facts, from, to)
-        .into_iter()
-        .filter(|&(a, b)| !text[a..b].trim().is_empty())
-        .collect()
+    ArgSplitter::new(text, facts).split(text, from, to)
 }
 
 fn level_arg(text: &str, from: usize, to: usize) -> Option<u32> {

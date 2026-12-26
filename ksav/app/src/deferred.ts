@@ -1430,7 +1430,17 @@ export function deferAllInlineNotes(
     spans.push({ from: start, to: bodyClose + 1, cmd, args, hash, body: text.slice(k + 1, bodyClose) });
   }
   // Outermost only: a span contained in another is a note inside a note.
-  const top = spans.filter((s) => !spans.some((o) => o !== s && o.from <= s.from && o.to >= s.to));
+  // The spans nest or stand apart and arrive in source order, so one pass with
+  // the last outermost span's end keeps the outer ones: a few thousand notes
+  // in a sefer used to be compared with every other note here.
+  spans.sort((a, b) => a.from - b.from || b.to - a.to);
+  const top: typeof spans = [];
+  let outerTo = -1;
+  for (const s of spans) {
+    if (s.from < outerTo) continue;
+    top.push(s);
+    outerTo = s.to;
+  }
   if (!top.length) return { text, moved: 0 };
 
   // Names must not collide with each other or with anything already deferred,
@@ -1453,7 +1463,7 @@ export function deferAllInlineNotes(
   const bodies: { name: string; entry: string; near: number }[] = [];
   let out = "";
   let cursor = 0;
-  for (const s of top.sort((a, b) => a.from - b.from)) {
+  for (const s of top) {
     const name = nameFor();
     const lang = langOf(s.cmd);
     const kind = isDefaultKind(s.cmd) ? null : s.cmd;
@@ -1489,6 +1499,12 @@ export function deferAllInlineNotes(
   // is kept as pieces and inserted into in place, then joined once at the end.
   const pieces: string[] = [original];
   const insertPiece = (at: number, text: string) => {
+    // The ordinary case of this sweep: every body is appended, so there is no
+    // piece list to walk and splice into.
+    if (at === length) {
+      pieces.push(text);
+      return;
+    }
     let pos = at;
     for (let k = 0; k < pieces.length; k++) {
       const len = pieces[k].length;
@@ -1503,6 +1519,11 @@ export function deferAllInlineNotes(
     }
     pieces.push(text);
   };
+  // No body existed before the sweep: every body it inserts has a marker in
+  // increasing source order, so each one belongs after the last one it put
+  // down. Looked up per body the general way (`neighbours`) walked every body
+  // in the growing list for every new one — quadratic in the note count.
+  const quiet = !working.notes.defs.length && !grouped;
   const regionBlank = working.notes.region
     ? out.slice(working.notes.region.innerFrom, working.notes.region.innerTo).trim() === ""
     : false;
@@ -1520,7 +1541,9 @@ export function deferAllInlineNotes(
     for (; i < bodies.length; i++) {
       const b = bodies[i];
       const s = working.notes;
-      const { after, before } = neighbours(s, b.name, grouped);
+      const { after, before } = quiet
+        ? { after: s.defs.length ? s.defs[s.defs.length - 1] : null, before: null }
+        : neighbours(s, b.name, grouped);
       let insertAt: number;
       let insert: string;
       let definitionFrom: number;
@@ -1675,14 +1698,19 @@ export function inlineAllDeferredNotes(text: string): { text: string; moved: num
   // here — its definition is inside a span this loop may also be replacing — so
   // overlapping edits are dropped rather than allowed to interleave and produce
   // a document neither half of the pair meant.
-  edits.sort((a, b) => b.from - a.from);
-  let out = text;
-  let last = Infinity;
+  // Ascending, into pieces: each edit was applied by rebuilding the whole
+  // document from both ends, so returning a few thousand notes copied the sefer
+  // a few thousand times. Overlapping edits are dropped, as before.
+  edits.sort((a, b) => a.from - b.from || a.to - b.to);
+  const chunks: string[] = [];
+  let cursor = 0;
   for (const e of edits) {
-    if (e.to > last) continue;
-    out = out.slice(0, e.from) + e.insert + out.slice(e.to);
-    last = e.from;
+    if (e.from < cursor) continue;
+    chunks.push(text.slice(cursor, e.from), e.insert);
+    cursor = e.to;
   }
+  chunks.push(text.slice(cursor));
+  let out = chunks.join("");
   // The last body taken away leaves the blank line that separated the region
   // from the text, as recalling one note does.
   if (!scan(out).defs.length) out = out.replace(/\s*$/, "\n");

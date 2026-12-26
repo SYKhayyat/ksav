@@ -18,9 +18,9 @@ use std::collections::{HashMap, HashSet};
 
 use serde_json::{json, Value};
 
-use crate::docnodes::{nodes, split_args, Node, Role};
+use crate::docnodes::{nodes, ArgSplitter, Node, Role};
 use crate::noteindex::Rules;
-use crate::scan::{scan_bytes, Facts};
+use crate::scan::scan_bytes;
 use crate::services::Reply;
 
 /// The command a document wrote, in the Hebrew name the tables below use.
@@ -481,6 +481,27 @@ pub const DEFERRED_CYCLE: &str = "deferred note cycle";
 
 /// A deferred note resolved into the inline one it stands for, so an export is
 /// the whole document rather than a marker with loose prose after it.
+/// The deferred definitions that are not written inside another one, in source
+/// order. One pass: the nodes are in source order and the outermost end decides
+/// what is nested.
+fn outermost_defs<'a>(ns: &'a [Node], rules: &Rules) -> Vec<&'a Node> {
+    let mut sorted: Vec<&Node> = ns
+        .iter()
+        .filter(|n| rules.defs.contains(&n.name) && !n.bodies.is_empty())
+        .collect();
+    sorted.sort_by(|a, b| a.from.cmp(&b.from).then(b.to.cmp(&a.to)));
+    let mut out: Vec<&Node> = Vec::new();
+    let mut end = 0usize;
+    for d in sorted {
+        if !out.is_empty() && d.from < end {
+            continue;
+        }
+        end = d.to;
+        out.push(d);
+    }
+    out
+}
+
 fn resolve_deferred(text: &str) -> (String, Vec<Warning>) {
     let facts = scan_bytes(text, false);
     let ns = nodes(text, &facts);
@@ -501,22 +522,40 @@ fn resolve_deferred(text: &str) -> (String, Vec<Warning>) {
     // A deferred marker written inside a deferred body is expanded by
     // `expand` when its body is substituted; it is not a top-level ref, and
     // its offsets lie inside the definition line that is edited away below.
-    let all_defs: Vec<&Node> = ns
+    //
+    // The definitions are sorted once and a running maximum of their ends says
+    // whether a marker lies in one — asking every marker against every body
+    // was quadratic in the note count, and a sefer of a few thousand deferred
+    // notes paid seconds for its own export.
+    let mut def_ranges: Vec<(usize, usize)> = ns
         .iter()
         .filter(|n| rules.defs.contains(&n.name) && !n.bodies.is_empty())
+        .map(|n| (n.from, n.to))
         .collect();
+    def_ranges.sort_by_key(|&(from, _)| from);
+    let mut reach: Vec<usize> = Vec::with_capacity(def_ranges.len());
+    let mut farthest = 0usize;
+    for &(_, to) in &def_ranges {
+        farthest = farthest.max(to);
+        reach.push(farthest);
+    }
+    let buried = |n: &Node| -> bool {
+        let i = def_ranges.partition_point(|&(from, _)| from <= n.from);
+        i > 0 && reach[i - 1] >= n.to
+    };
     let refs: Vec<&Node> = ns
         .iter()
         .filter(|n| rules.refs.contains_key(&n.name))
-        .filter(|n| !all_defs.iter().any(|d| d.from <= n.from && n.to <= d.to))
+        .filter(|n| !buried(n))
         .collect();
     if refs.is_empty() && bodies.is_empty() {
         return (text.to_string(), Vec::new());
     }
+    let splitter = ArgSplitter::new(text, &facts);
     let mut warnings: Vec<Warning> = Vec::new();
     let mut edits: Vec<(usize, usize, String)> = Vec::new();
     for r in refs {
-        let (_, name, rest) = ref_parts(text, &facts, r);
+        let (_, name, rest) = ref_parts(text, &splitter, r);
         let Some(body) = bodies.get(&name).copied() else {
             continue;
         };
@@ -530,30 +569,32 @@ fn resolve_deferred(text: &str) -> (String, Vec<Warning>) {
         };
         edits.push((r.from, r.to, call));
     }
-    // The definitions go with their own line.
-    let defs: Vec<&Node> = ns
-        .iter()
-        .filter(|n| rules.defs.contains(&n.name) && !n.bodies.is_empty())
-        .collect();
-    let top: Vec<&Node> = defs
-        .iter()
-        .copied()
-        .filter(|d| {
-            !defs
-                .iter()
-                .any(|o| !std::ptr::eq(*o, *d) && o.from <= d.from && o.to >= d.to)
-        })
-        .collect();
+    // The definitions go with their own line. Outermost only, in one pass over
+    // the definitions in source order: a body nested in another is written away
+    // with its parent.
+    let top: Vec<&Node> = outermost_defs(&ns, &rules);
     for d in &top {
         let from = line_start_if_alone(text, d.from, d.to);
         let to = line_end_if_alone(text, d.from, d.to);
         edits.push((from, to, String::new()));
     }
-    edits.sort_by_key(|e| std::cmp::Reverse(e.0));
-    let mut out = text.to_string();
+    // Written into pieces and joined once. `replace_range` per edit moved the
+    // whole tail of the text, so a sefer with a body for every note copied
+    // itself a few thousand times.
+    edits.sort_by(|a, b| b.0.cmp(&a.0));
+    let mut parts: Vec<String> = Vec::new();
+    let mut cursor = text.len();
     for (from, to, insert) in edits {
-        out.replace_range(from..to, &insert);
+        if to > cursor {
+            continue;
+        }
+        parts.push(text[to..cursor].to_string());
+        parts.push(insert);
+        cursor = from;
     }
+    parts.push(text[..cursor].to_string());
+    parts.reverse();
+    let mut out = parts.concat();
     if !top.is_empty() {
         let trimmed = out.trim_end().len();
         out.truncate(trimmed);
@@ -562,7 +603,7 @@ fn resolve_deferred(text: &str) -> (String, Vec<Warning>) {
     (out, warnings)
 }
 
-fn ref_parts(text: &str, facts: &Facts, n: &Node) -> (Vec<String>, String, String) {
+fn ref_parts(text: &str, splitter: &ArgSplitter, n: &Node) -> (Vec<String>, String, String) {
     let Some((a, b)) = n.args else {
         // `#הערה_בשם[א]` — brackets carry the name.
         let name = n
@@ -573,7 +614,7 @@ fn ref_parts(text: &str, facts: &Facts, n: &Node) -> (Vec<String>, String, Strin
     };
     let mut name = String::new();
     let mut rest: Vec<String> = Vec::new();
-    for (ga, gb) in split_args(text, facts, a, b) {
+    for (ga, gb) in splitter.split(text, a, b) {
         let arg = &text[ga..gb];
         match arg_name_of(arg) {
             Some("שם") | Some("name") => {
@@ -630,7 +671,7 @@ fn expand<'a>(
     // scanned; its \`tail\` closes the marker wrapper the parent opened.
     struct Frame<'a> {
         body: &'a str,
-        facts: Facts,
+        splitter: ArgSplitter,
         refs: Vec<Node>,
         next: usize,
         cursor: usize,
@@ -646,9 +687,10 @@ fn expand<'a>(
                 .into_iter()
                 .filter(|n| rules.refs.contains_key(&n.name))
                 .collect();
+            let splitter = ArgSplitter::new(body, &facts);
             Self {
                 body,
-                facts,
+                splitter,
                 refs,
                 next: 0,
                 cursor: 0,
@@ -681,7 +723,7 @@ fn expand<'a>(
         if r.from < top.cursor {
             continue;
         }
-        let (_, name, rest) = ref_parts(top.body, &top.facts, &r);
+        let (_, name, rest) = ref_parts(top.body, &top.splitter, &r);
         let Some(b) = bodies.get(&name).copied() else {
             continue;
         };
@@ -760,7 +802,7 @@ const MAX_WALK_DEPTH: usize = 256;
 struct Walk<'a> {
     text: &'a str,
     ns: &'a [Node],
-    facts: &'a Facts,
+    splitter: ArgSplitter,
     by_start: HashMap<usize, usize>,
     dialect: Dialect,
     notes_in_doc: HashSet<String>,
@@ -801,7 +843,7 @@ impl<'a> Walk<'a> {
             return Vec::new();
         };
         let mut out = Vec::new();
-        for (ga, gb) in split_args(self.text, self.facts, a, b) {
+        for (ga, gb) in self.splitter.split(self.text, a, b) {
             let slice = &self.text[ga..gb];
             let trimmed = slice.trim();
             if trimmed.len() >= 2 && trimmed.starts_with('[') && trimmed.ends_with(']') {
@@ -1181,7 +1223,7 @@ impl<'a> Walk<'a> {
                 // all its captions with no warning.
                 if let Some((a, b)) = node.args {
                     let mut caption = None;
-                    for (ga, gb) in split_args(self.text, self.facts, a, b) {
+                    for (ga, gb) in self.splitter.split(self.text, a, b) {
                         let slice = &self.text[ga..gb];
                         let lead = slice.len() - slice.trim_start().len();
                         let trimmed = slice.trim();
@@ -1202,13 +1244,7 @@ impl<'a> Walk<'a> {
                             ve -= 1;
                         }
                         if vs < ve && self.text.as_bytes()[vs] == b'[' {
-                            if let Some(&close) = self
-                                .facts
-                                .closes
-                                .iter()
-                                .find(|(open, _)| *open == vs)
-                                .map(|(_, close)| close)
-                            {
+                            if let Some(close) = self.splitter.close_of(vs) {
                                 caption = Some(self.walk(vs + 1, close, None, false));
                                 break;
                             }
@@ -1274,7 +1310,8 @@ impl<'a> Walk<'a> {
                     // every argument, brackets and commas included.
                     node.args
                         .map(|(a, b)| {
-                            split_args(self.text, self.facts, a, b)
+                            self.splitter
+                                .split(self.text, a, b)
                                 .into_iter()
                                 .filter(|(ga, gb)| {
                                     let s = self.text[*ga..*gb].trim();
@@ -1316,7 +1353,7 @@ impl<'a> Walk<'a> {
                     }
                 }
                 let start = if kind == "number" {
-                    list_start(&node, self.text, self.facts).unwrap_or(1)
+                    list_start(&node, self.text, &self.splitter).unwrap_or(1)
                 } else {
                     1
                 };
@@ -1478,7 +1515,7 @@ impl<'a> Walk<'a> {
         let mut positional = Vec::new();
         let mut named = HashMap::new();
         if let Some((a, b)) = node.args {
-            for (ga, gb) in split_args(self.text, self.facts, a, b) {
+            for (ga, gb) in self.splitter.split(self.text, a, b) {
                 let slice = self.text[ga..gb].trim();
                 if slice.is_empty() {
                     continue;
@@ -1569,9 +1606,9 @@ impl<'a> Walk<'a> {
 ///
 /// The export numbered every list from 1, which quietly renumbered a list the
 /// writer started at another value.
-fn list_start(node: &Node, text: &str, facts: &Facts) -> Option<usize> {
+fn list_start(node: &Node, text: &str, splitter: &ArgSplitter) -> Option<usize> {
     let (a, b) = node.args?;
-    for (ga, gb) in split_args(text, facts, a, b) {
+    for (ga, gb) in splitter.split(text, a, b) {
         let arg = text[ga..gb].trim();
         let rest = match arg
             .strip_prefix("התחלה")
@@ -1660,10 +1697,11 @@ fn render(source: &str, dialect: Dialect) -> (String, Vec<Warning>) {
     let ns = nodes(&src, &facts);
     let by_start: HashMap<usize, usize> = ns.iter().enumerate().map(|(i, n)| (n.from, i)).collect();
     let rules = Rules::app();
+    let splitter = ArgSplitter::new(&src, &facts);
     let mut walk = Walk {
         text: &src,
         ns: &ns,
-        facts: &facts,
+        splitter,
         by_start,
         dialect,
         notes_in_doc: rules.body,

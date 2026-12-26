@@ -22,6 +22,12 @@ use crate::scan::{scan_bytes, Facts};
 /// `from` and `to` are UTF-16 offsets into `text`; the whole document when
 /// absent. The engine scans the whole text and answers for the range, so a
 /// range that cuts through a call sees the call's markup as the document does.
+///
+/// `{text, ranges: [[from, to], …]}` → `{words: [ … ]}`: many ranges of one
+/// document, scanned once. The notes pane asks for the words of every note in
+/// the sefer — a few thousand — and doing that as one request per note was a
+/// few thousand round trips per redraw of the pane. The answer for a range is
+/// the same as asking `words` about it on its own.
 pub fn words_request(input_json: &str) -> crate::services::Reply {
     let value: Value = match serde_json::from_str(input_json) {
         Ok(value) => value,
@@ -32,6 +38,9 @@ pub fn words_request(input_json: &str) -> crate::services::Reply {
     let Some(text) = value.get("text").and_then(Value::as_str) else {
         return crate::services::Reply::fail("malformed words request: text must be a string");
     };
+    if let Some(ranges) = value.get("ranges") {
+        return words_many_request(text, ranges);
+    }
     let length = text.encode_utf16().count();
     let from = value.get("from").and_then(Value::as_u64).unwrap_or(0) as usize;
     let to = value
@@ -44,6 +53,52 @@ pub fn words_request(input_json: &str) -> crate::services::Reply {
     }
 }
 
+/// Every markup range of `text`, from one scan.
+///
+/// As `spans.ts::scanUncached`: the comments a scan carries are the recovery
+/// pass's when the strict pass says the document is unbalanced.
+fn markup_for(text: &str) -> Vec<(usize, usize)> {
+    let mut strict = scan_bytes(text, false);
+    let recovery = strict.needs_recovery.then(|| scan_bytes(text, true));
+    let comments = match recovery {
+        Some(rec) => rec.comments,
+        None => std::mem::take(&mut strict.comments),
+    };
+    markup_of(text, &strict, &comments)
+}
+
+/// The words of several ranges of one text, with the scan done once.
+fn words_many_request(text: &str, ranges: &Value) -> crate::services::Reply {
+    let Some(list) = ranges.as_array() else {
+        return crate::services::Reply::fail("words: ranges must be an array of [from, to] pairs");
+    };
+    let markup = markup_for(text);
+    let mut out: Vec<String> = Vec::with_capacity(list.len());
+    for pair in list {
+        let Some(ends) = pair.as_array() else {
+            return crate::services::Reply::fail(
+                "words: ranges must be an array of [from, to] pairs",
+            );
+        };
+        if ends.len() != 2 {
+            return crate::services::Reply::fail("words: a range must be a [from, to] pair");
+        }
+        let (Some(from), Some(to)) = (ends[0].as_u64(), ends[1].as_u64()) else {
+            return crate::services::Reply::fail("words: a range must be two whole numbers");
+        };
+        let (from, to) = (from as usize, to as usize);
+        if from > to {
+            return crate::services::Reply::fail("words: a range must not end before it starts");
+        }
+        let (Some(from_b), Some(to_b)) = (utf16_to_byte(text, from), utf16_to_byte(text, to))
+        else {
+            return crate::services::Reply::fail("words: a range is not a character boundary");
+        };
+        out.push(plain_text_in(text, &markup, from_b, to_b));
+    }
+    crate::services::Reply::ok(json!({ "words": out }))
+}
+
 /// The words of `text` between UTF-16 offsets `from` and `to`.
 pub fn words(text: &str, from: usize, to: usize) -> Result<String, String> {
     if from > to {
@@ -53,16 +108,7 @@ pub fn words(text: &str, from: usize, to: usize) -> Result<String, String> {
         .ok_or_else(|| format!("offset {from} is not a character boundary"))?;
     let to_b = utf16_to_byte(text, to)
         .ok_or_else(|| format!("offset {to} is not a character boundary"))?;
-
-    let mut strict = scan_bytes(text, false);
-    // As `spans.ts::scanUncached`: the comments a scan carries are the recovery
-    // pass's when the strict pass says the document is unbalanced.
-    let recovery = strict.needs_recovery.then(|| scan_bytes(text, true));
-    let comments = match recovery {
-        Some(rec) => rec.comments,
-        None => std::mem::take(&mut strict.comments),
-    };
-    let markup = markup_of(text, &strict, &comments);
+    let markup = markup_for(text);
     Ok(plain_text_in(text, &markup, from_b, to_b))
 }
 
@@ -474,5 +520,45 @@ mod tests {
             .sum::<usize>()
             + "סוֹף".chars().map(char::len_utf16).sum::<usize>();
         assert_eq!(words(text, from, to).unwrap(), "שָׁלוֹם חָשׁוּב סוֹף");
+    }
+
+    /// Many ranges of one text in one request: the answer for each is the
+    /// answer a request for that range alone gives, and the scan is done once.
+    #[test]
+    fn many_ranges_answer_each_as_its_own_request_does() {
+        let text = "פתיחה #הדגשה[חזק] וסוף #הערה[הערה כאן] ועוד";
+        let at = |needle: &str| text[..text.find(needle).unwrap()].encode_utf16().count();
+        let len = text.encode_utf16().count();
+        let ranges = vec![
+            (0usize, len),
+            (at("חזק"), at("חזק") + 3),
+            (at("הערה כאן"), at("הערה כאן") + 8),
+            (at("ועוד"), len),
+            (0, 0),
+        ];
+        let wanted: Vec<Value> = ranges.iter().map(|(a, b)| json!([a, b])).collect();
+        let answer: Value = serde_json::from_str(
+            &words_request(&json!({ "text": text, "ranges": wanted }).to_string()).json(),
+        )
+        .unwrap();
+        assert_eq!(answer["ok"], true, "{answer}");
+        let got = answer["words"].as_array().expect("an array of words");
+        for (i, (from, to)) in ranges.iter().enumerate() {
+            assert_eq!(
+                got[i].as_str().unwrap(),
+                words(text, *from, *to).unwrap(),
+                "range {from}..{to}"
+            );
+        }
+        let bad: Value = serde_json::from_str(
+            &words_request(&json!({ "text": text, "ranges": [[9, 1]] }).to_string()).json(),
+        )
+        .unwrap();
+        assert_eq!(bad["ok"], false);
+        let bad: Value = serde_json::from_str(
+            &words_request(&json!({ "text": text, "ranges": "nope" }).to_string()).json(),
+        )
+        .unwrap();
+        assert_eq!(bad["ok"], false);
     }
 }

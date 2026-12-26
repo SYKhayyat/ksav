@@ -386,6 +386,20 @@ abstract class ServiceClient {
     return (await this.ask<{ words: string }>("words", request, opts)).words ?? "";
   }
 
+  /**
+   * Many ranges of one text, in one request: the engine scans once and answers
+   * an array. A range it could not read answers as `""`, so a row says nothing
+   * rather than a guess.
+   */
+  async wordsMany(
+    text: string,
+    ranges: readonly (readonly [number, number])[],
+    opts: { signal?: AbortSignal } = {},
+  ): Promise<string[]> {
+    const out = await this.ask<{ words?: unknown }>("words", { text, ranges }, opts);
+    return Array.isArray(out.words) ? out.words.map((word) => (typeof word === "string" ? word : "")) : [];
+  }
+
   async direction(text: string): Promise<"rtl" | "ltr"> {
     const out = await this.ask<{ dir?: string }>("direction", { text });
     return out.dir === "ltr" ? "ltr" : "rtl";

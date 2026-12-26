@@ -42,7 +42,7 @@
 // what a click does — a row carries a [`RowAction`] saying what it *is for*, and
 // the shell's six lines of `switch` perform it.
 
-import { wordsOf } from "./words";
+import { wordsOf, wordsOfMany } from "./words";
 import type { OutlineRow } from "./ksav-lang";
 import type { NoteSpan } from "./notes";
 import type { MarkSpan } from "./marks";
@@ -219,7 +219,11 @@ const GIST = 60;
  * therefore not counted and never separated from the letter they belong to.
  */
 export async function gist(text: string, limit = GIST): Promise<string> {
-  const flat = await wordsOf(text);
+  return gistOf(await wordsOf(text), limit);
+}
+
+/** The same cut of words already flattened — no engine ask, for a caller that has them. */
+export function gistOf(flat: string, limit = GIST): string {
   let letters = 0;
   let end = -1;
   let over = false;
@@ -290,18 +294,25 @@ async function flat(text: string): Promise<string> {
  * the note directly under the note, and the sentence it is supposed to show
  * cannot be read through it.
  */
-async function lineAround(doc: string, n: NoteSpan): Promise<string | undefined> {
-  const from = doc.lastIndexOf("\n", Math.max(0, n.from - 1)) + 1;
-  const nl = doc.indexOf("\n", n.from);
-  const to = nl < 0 ? doc.length : nl;
-  // The marker's own span and no more. `bodyTo` is the wrong end to cut at for
-  // a deferred note: its prose is on another line entirely, and everything from
-  // the marker to there would go with it.
-  const end = Math.min(n.to, to);
-  const [left, right] = await Promise.all([flat(doc.slice(from, n.from)), flat(doc.slice(end, to))]);
+function aroundLineFromWords(left: string, right: string): string | undefined {
   const line = left + " † " + right;
   const said = line.replace(/\s+/gu, " ").trim();
   return said === "†" ? undefined : said;
+}
+
+/**
+ * The range of document text on each side of a note's marker.
+ *
+ * The marker's own span and no more: `bodyTo` is the wrong end to cut at for a
+ * deferred note, whose prose is on another line, and everything from the marker
+ * to there would go with it.
+ */
+function sidesOf(doc: string, n: NoteSpan): { left: [number, number]; right: [number, number] } {
+  const from = doc.lastIndexOf("\n", Math.max(0, n.from - 1)) + 1;
+  const nl = doc.indexOf("\n", n.from);
+  const to = nl < 0 ? doc.length : nl;
+  const end = Math.min(n.to, to);
+  return { left: [from, n.from], right: [end, to] };
 }
 
 /**
@@ -348,31 +359,60 @@ export async function noteList(
   // With one series there is nothing to distinguish, and a label on every row
   // saying `הערה` is noise that makes the drawer harder to read, not easier.
   const many = seen.size > 1;
+  // The words of the whole pane, in **one** request to the engine: a body and
+  // the two sides of the marker's line for every note. A sefer of thousands of
+  // notes used to make a few thousand round trips here on every redraw of the
+  // drawer — a few thousand more each time a key was pressed, because the word
+  // cache held a screenful and the pane is the whole document. The engine scans
+  // the text once for the lot (`wordsOfMany`).
+  const ranges: [number, number][] = [];
+  const push = (a: number, b: number): number => {
+    const cap = (x: number) => Math.max(0, Math.min(x, doc.length));
+    const from = Math.min(cap(a), cap(b));
+    const to = Math.max(cap(a), cap(b));
+    const at = ranges.length;
+    ranges.push([from, to]);
+    return at;
+  };
+  const places = items.map((n) => {
+    const body = doc ? push(n.bodyFrom, n.bodyTo) : -1;
+    if (!doc) return { body, left: -1, right: -1 };
+    const sides = sidesOf(doc, n);
+    return { body, left: push(...sides.left), right: push(...sides.right) };
+  });
+  const said = doc ? await wordsOfMany(doc, ranges) : null;
   return {
     rows: await Promise.all(
-      items.map(async (n, i) => ({
-        does: { kind: "note" as const, at: n.bodyFrom, marker: n.from },
-        indent: n.depth,
-        id: `note:${n.series}:${n.command}:${n.bodyFrom}`,
-        chip: printed[i] ?? String(ordinals[i]),
-        // The whole note, and the sentence it hangs off — *"the notes drawer
-        // should expand to the whole note, and to the line the note sits on"*.
-        // One line of a note is enough to recognise it and never enough to read
-        // it, and a note read away from the sentence it annotates is half a note.
-        full: await flat(n.text),
-        context: doc ? await lineAround(doc, n) : undefined,
-        // The quiet label: which series this note prints in, and — for a note
-        // written the deferred way — what its two halves are called in the source,
-        // because reading a row without that means hunting for which marker this
-        // prose belongs to. The series comes first: it is what tells a `ב` in the
-        // mareh-mekomos band apart from a `2` in the ביאור band, and the ordinal
-        // beside it means nothing without it.
-        note: [many ? n.series : null, n.deferred?.name].filter(Boolean).join(" · ") || undefined,
-        // A marker whose body is not written yet has no words; naming the command
-        // is the only honest thing left to show.
-        label: (await gist(n.text)) || "#" + n.command,
-        title: n.deferred ? "noteJumpDeferred" : "noteJump",
-      })),
+      items.map(async (n, i) => {
+        const place = places[i];
+        const full = said ? (said[place.body] ?? "") : await flat(n.text);
+        return {
+          does: { kind: "note" as const, at: n.bodyFrom, marker: n.from },
+          indent: n.depth,
+          id: `note:${n.series}:${n.command}:${n.bodyFrom}`,
+          chip: printed[i] ?? String(ordinals[i]),
+          // The whole note, and the sentence it hangs off — *"the notes drawer
+          // should expand to the whole note, and to the line the note sits on"*.
+          // One line of a note is enough to recognise it and never enough to read
+          // it, and a note read away from the sentence it annotates is half a note.
+          full,
+          context:
+            said && doc
+              ? aroundLineFromWords(said[place.left] ?? "", said[place.right] ?? "")
+              : undefined,
+          // The quiet label: which series this note prints in, and — for a note
+          // written the deferred way — what its two halves are called in the source,
+          // because reading a row without that means hunting for which marker this
+          // prose belongs to. The series comes first: it is what tells a `ב` in the
+          // mareh-mekomos band apart from a `2` in the ביאור band, and the ordinal
+          // beside it means nothing without it.
+          note: [many ? n.series : null, n.deferred?.name].filter(Boolean).join(" · ") || undefined,
+          // A marker whose body is not written yet has no words; naming the command
+          // is the only honest thing left to show.
+          label: (said ? gistOf(full) : await gist(n.text)) || "#" + n.command,
+          title: n.deferred ? "noteJumpDeferred" : "noteJump",
+        };
+      }),
     ),
     empty: null,
     hidden: 0,

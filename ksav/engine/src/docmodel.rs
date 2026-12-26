@@ -422,6 +422,9 @@ fn level_arg(text: &str, from: usize, to: usize) -> Option<u32> {
 
 fn headings(text: &str, facts: &Facts, calls: &[Call]) -> Vec<Heading> {
     let mut out = Vec::new();
+    // Built once, on the first fixed-level heading: split_args made these maps
+    // for every heading, which is quadratic on a sefer of simanim.
+    let mut splitter: Option<crate::docnodes::ArgSplitter> = None;
     for c in calls {
         let Some((named, fixed)) = heading_kind(&c.name) else {
             continue;
@@ -437,7 +440,9 @@ fn headings(text: &str, facts: &Facts, calls: &[Call]) -> Vec<Heading> {
         let mut title_groups: Vec<(usize, usize)> = Vec::new();
         if fixed {
             if let Some((a, b)) = args {
-                for (ga, gb) in split_args(text, facts, a, b) {
+                let sp =
+                    splitter.get_or_insert_with(|| crate::docnodes::ArgSplitter::new(text, facts));
+                for (ga, gb) in sp.split(text, a, b) {
                     let mut from = ga;
                     let mut to = gb;
                     while from < to && text[from..].chars().next().is_some_and(char::is_whitespace)
@@ -514,6 +519,7 @@ pub fn outline_request(input: &str) -> Reply {
         Ok(t) => t,
         Err(r) => return r,
     };
+    let u16s = crate::docnodes::Utf16Table::new(text);
     let facts = scan_bytes(text, false);
     let calls = calls(text, &facts);
     let hs = headings(text, &facts, &calls);
@@ -527,14 +533,14 @@ pub fn outline_request(input: &str) -> Reply {
             rows.push(json!({
                 "level": h.level,
                 "title": title_of(text, c, Some(h)),
-                "from": byte_to_utf16(text, line_start(text, c.from)),
+                "from": u16s.at(line_start(text, c.from)),
                 "section": true,
             }));
         } else if title_heading_name(&c.name) {
             rows.push(json!({
                 "level": 0,
                 "title": title_of(text, c, None),
-                "from": byte_to_utf16(text, line_start(text, c.from)),
+                "from": u16s.at(line_start(text, c.from)),
                 "section": false,
             }));
         }
@@ -633,6 +639,7 @@ pub fn marks_request(input: &str) -> Reply {
         Ok(t) => t,
         Err(r) => return r,
     };
+    let u16s = crate::docnodes::Utf16Table::new(text);
     let facts = scan_bytes(text, false);
     let calls = calls(text, &facts);
     let mut marks = Vec::new();
@@ -646,8 +653,8 @@ pub fn marks_request(input: &str) -> Reply {
         marks.push(json!({
             "cls": cls,
             "command": c.name,
-            "from": byte_to_utf16(text, c.from),
-            "to": byte_to_utf16(text, c.to),
+            "from": u16s.at(c.from),
+            "to": u16s.at(c.to),
             "text": own_words(text, &facts, c),
         }));
     }
@@ -1060,6 +1067,7 @@ pub fn numbering_request(input: &str) -> Reply {
         Err(r) => return r,
     };
     let op = v.get("op").and_then(Value::as_str).unwrap_or("sequence");
+    let u16s = crate::docnodes::Utf16Table::new(text);
     match op {
         "sequence" => {
             let out: Vec<Value> = sequence_rows(text)
@@ -1067,8 +1075,8 @@ pub fn numbering_request(input: &str) -> Reply {
                 .map(|row| {
                     json!({
                         "name": row.name,
-                        "from": byte_to_utf16(text, row.from),
-                        "to": byte_to_utf16(text, row.to),
+                        "from": u16s.at(row.from),
+                        "to": u16s.at(row.to),
                         "written": row.written,
                         "wanted": row.wanted,
                     })
@@ -1331,13 +1339,13 @@ fn u16(text: &str, byte: usize) -> usize {
     byte_to_utf16(text, byte)
 }
 
-fn ref_json(text: &str, r: &Ref) -> Value {
+fn ref_json(u16s: &crate::docnodes::Utf16Table, r: &Ref) -> Value {
     json!({
         "name": r.name,
-        "from": u16(text, r.from),
-        "to": u16(text, r.to),
-        "nameFrom": u16(text, r.name_from),
-        "nameTo": u16(text, r.name_to),
+        "from": u16s.at(r.from),
+        "to": u16s.at(r.to),
+        "nameFrom": u16s.at(r.name_from),
+        "nameTo": u16s.at(r.name_to),
         "kind": r.kind,
         "rest": r.rest,
         "lang": r.lang,
@@ -1345,15 +1353,15 @@ fn ref_json(text: &str, r: &Ref) -> Value {
     })
 }
 
-fn def_json(text: &str, d: &Def) -> Value {
+fn def_json(u16s: &crate::docnodes::Utf16Table, d: &Def) -> Value {
     json!({
         "name": d.name,
-        "from": u16(text, d.from),
-        "to": u16(text, d.to),
-        "nameFrom": u16(text, d.name_from),
-        "nameTo": u16(text, d.name_to),
-        "bodyFrom": u16(text, d.body_from),
-        "bodyTo": u16(text, d.body_to),
+        "from": u16s.at(d.from),
+        "to": u16s.at(d.to),
+        "nameFrom": u16s.at(d.name_from),
+        "nameTo": u16s.at(d.name_to),
+        "bodyFrom": u16s.at(d.body_from),
+        "bodyTo": u16s.at(d.body_to),
         "lang": d.lang,
         "hash": d.hash,
     })
@@ -1370,13 +1378,14 @@ pub fn deferred_request(input: &str) -> Reply {
         Err(r) => return r,
     };
     let op = v.get("op").and_then(Value::as_str).unwrap_or("scan");
+    let u16s = crate::docnodes::Utf16Table::new(text);
     let facts = scan_bytes(text, false);
     let calls = calls(text, &facts);
     let d = deferred_scan(text, &facts, &calls);
     match op {
         "scan" => Reply::ok(json!({
-            "refs": d.refs.iter().map(|r| ref_json(text, r)).collect::<Vec<_>>(),
-            "defs": d.defs.iter().map(|x| def_json(text, x)).collect::<Vec<_>>(),
+            "refs": d.refs.iter().map(|r| ref_json(&u16s, r)).collect::<Vec<_>>(),
+            "defs": d.defs.iter().map(|x| def_json(&u16s, x)).collect::<Vec<_>>(),
             "region": d.region.map(|(f, t, inf, int)| json!({
                 "from": u16(text, f), "to": u16(text, t),
                 "innerFrom": u16(text, inf), "innerTo": u16(text, int),
@@ -1399,7 +1408,7 @@ pub fn deferred_request(input: &str) -> Reply {
                         json!({ "kind": "toBody", "pos": u16(text, def.body_from), "name": r.name })
                     }
                     None => {
-                        json!({ "kind": "bodyMissing", "name": r.name, "ref": ref_json(text, r) })
+                        json!({ "kind": "bodyMissing", "name": r.name, "ref": ref_json(&u16s, r) })
                     }
                 };
                 return Reply::ok(json!({ "jump": answer }));
@@ -1415,7 +1424,7 @@ pub fn deferred_request(input: &str) -> Reply {
                         json!({ "kind": "toMarker", "pos": u16(text, marker.from), "name": def.name })
                     }
                     None => {
-                        json!({ "kind": "markerMissing", "name": def.name, "def": def_json(text, def) })
+                        json!({ "kind": "markerMissing", "name": def.name, "def": def_json(&u16s, def) })
                     }
                 };
                 return Reply::ok(json!({ "jump": answer }));
@@ -2630,6 +2639,7 @@ pub fn heading_edit_request(input: &str) -> Reply {
         None => None,
     };
     let op = v.get("op").and_then(Value::as_str).unwrap_or("level-under");
+    let u16s = crate::docnodes::Utf16Table::new(text);
     let facts = scan_bytes(text, false);
     let calls = calls(text, &facts);
     let hs = headings(text, &facts, &calls);
@@ -2745,17 +2755,17 @@ pub fn heading_edit_request(input: &str) -> Reply {
                         .copied()
                         .unwrap_or((h.body_from, h.body_to));
                     json!({
-                        "from": byte_to_utf16(text, h.from),
-                        "to": byte_to_utf16(text, h.to),
-                        "bodyFrom": byte_to_utf16(text, body_from),
-                        "bodyTo": byte_to_utf16(text, body_to),
+                        "from": u16s.at(h.from),
+                        "to": u16s.at(h.to),
+                        "bodyFrom": u16s.at(body_from),
+                        "bodyTo": u16s.at(body_to),
                         "level": h.level,
                         "levelFixed": h.level_fixed,
                         "name": h.name,
                         "lang": h.lang,
-                        "nameTo": byte_to_utf16(text, h.name_to),
-                        "argsFrom": h.args.map(|a| byte_to_utf16(text, a.0)),
-                        "argsTo": h.args.map(|a| byte_to_utf16(text, a.1)),
+                        "nameTo": u16s.at(h.name_to),
+                        "argsFrom": h.args.map(|a| u16s.at(a.0)),
+                        "argsTo": h.args.map(|a| u16s.at(a.1)),
                     })
                 })
                 .collect();
@@ -2967,6 +2977,7 @@ fn json_span_text(
     caret: Option<usize>,
     pinned: Option<usize>,
 ) -> Value {
+    let u16s = crate::docnodes::Utf16Table::new(text);
     let facts = scan_bytes(text, false);
     let calls = calls(text, &facts);
     let section = scope
@@ -3008,9 +3019,9 @@ fn json_span_text(
         let ordinal = numbered.get(&(n.from, n.to)).copied().unwrap_or(0);
         let label = format!("{} {}", n.series, ordinal).trim().to_string();
         pieces.push(json!({
-            "from": byte_to_utf16(text, n.body_from),
-            "to": byte_to_utf16(text, n.body_to),
-            "marker": byte_to_utf16(text, n.from),
+            "from": u16s.at(n.body_from),
+            "to": u16s.at(n.body_to),
+            "marker": u16s.at(n.from),
             "label": label,
         }));
         last = Some((n.body_from, n.body_to));
@@ -3041,6 +3052,7 @@ pub fn narrowing_request(input: &str) -> Reply {
     };
     let op = v.get("op").and_then(Value::as_str).unwrap_or("notes");
     let notes = note_rows(text);
+    let u16s = crate::docnodes::Utf16Table::new(text);
     match op {
         "note" => {
             let id = v.get("id").and_then(Value::as_str).unwrap_or("");
@@ -3055,15 +3067,11 @@ pub fn narrowing_request(input: &str) -> Reply {
             };
             // `words` speaks UTF-16 at its edge, as the service does; the
             // note's own offsets are bytes.
-            let words = crate::words::words(
-                text,
-                byte_to_utf16(text, n.body_from),
-                byte_to_utf16(text, n.body_to),
-            )
-            .unwrap_or_default()
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ");
+            let words = crate::words::words(text, u16s.at(n.body_from), u16s.at(n.body_to))
+                .unwrap_or_default()
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ");
             let count = words.chars().count();
             let title = if count > 32 {
                 let cut: String = words.chars().take(31).collect();
@@ -3073,9 +3081,9 @@ pub fn narrowing_request(input: &str) -> Reply {
             };
             Reply::ok(json!({
                 "span": {
-                    "from": byte_to_utf16(text, n.body_from),
-                    "to": byte_to_utf16(text, n.body_to),
-                    "anchor": byte_to_utf16(text, n.from),
+                    "from": u16s.at(n.body_from),
+                    "to": u16s.at(n.body_to),
+                    "anchor": u16s.at(n.from),
                     "title": title,
                     "kind": "note",
                 }
@@ -3353,6 +3361,7 @@ pub fn styles_request(input: &str) -> Reply {
         Err(r) => return r,
     };
     let op = v.get("op").and_then(Value::as_str).unwrap_or("customs");
+    let u16s = crate::docnodes::Utf16Table::new(text);
     let facts = scan_bytes(text, false);
     let calls = calls(text, &facts);
     // Every `#let name(param) = עיצוב(…)` in the document, in order.
@@ -3381,8 +3390,8 @@ pub fn styles_request(input: &str) -> Reply {
         styles.push(json!({
             "name": name,
             "param": param,
-            "from": byte_to_utf16(text, from),
-            "to": byte_to_utf16(text, to),
+            "from": u16s.at(from),
+            "to": u16s.at(to),
             "args": arg_obj,
             "lang": lang,
         }));

@@ -1033,9 +1033,20 @@ fn inline_text(node: &Node, notes: &Notes, styles: &Styles, out: &mut String) {
             // The exporter writes a `#הפניה("name")` as a hyperlink whose
             // visible text is the target name; the words were read back, the
             // reference around them was not.
+            let anchor = c.attr("w:anchor").unwrap_or("");
             let mut inner = String::new();
             inline_text(c, notes, styles, &mut inner);
-            out.push_str(&format!("#הפניה(\"{}\")", escape::in_a_string(&inner)));
+            // But not every anchor is a reference the writer made. A note inside
+            // a note has no Word footnote form, so the exporter ties its marker
+            // and its body together with two `ksav_note…` bookmarks whose
+            // visible text is the child's label. Those are the exporter's own
+            // links, and turning them into `#הפניה` put a duplicated back-link
+            // into every nested note on re-import.
+            if anchor.starts_with("ksav_note_") {
+                out.push_str(&inner);
+            } else {
+                out.push_str(&format!("#הפניה(\"{}\")", escape::in_a_string(&inner)));
+            }
             continue;
         }
         if matches!(
@@ -2023,6 +2034,32 @@ pub(crate) mod tests {
         let out = convert(&doc(p)).body;
         assert!(out.contains("אבג"), "{out}");
         assert!(!out.contains("מחוק"), "{out}");
+    }
+
+    /// A nested note's generated links (`ksav_note_…` bookmarks written by the
+    /// exporter around its marker and its body) are not references the writer
+    /// wrote. Importing Ksav's own Word output turned each into `#הפניה`,
+    /// duplicating the back-link beside the label that already carries it.
+    #[test]
+    fn a_generated_nested_note_link_imports_as_its_label_not_a_reference() {
+        let p = "<w:p><w:r><w:t>א</w:t></w:r>\
+                 <w:hyperlink w:anchor=\"ksav_note_ref_1_1\"><w:r><w:rPr><w:rStyle w:val=\"FootnoteReference\"/></w:rPr><w:t>1.1</w:t></w:r></w:hyperlink>\
+                 <w:hyperlink w:anchor=\"ksav_note_1_1\"><w:r><w:t>פנימית</w:t></w:r></w:hyperlink></w:p>";
+        let out = convert(&doc(p)).body;
+        assert!(out.contains("א1.1פנימית"), "the words were lost: {out}");
+        assert!(
+            !out.contains("#הפניה"),
+            "a generated note link became a reference: {out}"
+        );
+    }
+
+    /// A link the writer made, through a bookmark name that is not one of the
+    /// exporter's nested-note anchors, still comes back as `#הפניה`.
+    #[test]
+    fn a_hyperlink_to_a_writers_bookmark_is_still_a_reference() {
+        let p = "<w:p><w:hyperlink w:anchor=\"ksav_ref_3\"><w:r><w:t>סימן א</w:t></w:r></w:hyperlink></w:p>";
+        let out = convert(&doc(p)).body;
+        assert!(out.contains("#הפניה(\"סימן א\")"), "{out}");
     }
 
     /// A note may cite another note by any id order: Word stores footnotes in

@@ -48,7 +48,12 @@
 ///
 /// `[` is escaped as well as `]`, so a balanced pair the writer typed does not
 /// silently become a nested content block.
-pub const MARKUP: &[char] = &['#', '[', ']', '\\', '$', '*', '_', '<', '>', '@'];
+///
+/// The backtick is on the list because an unpaired one opens raw text that
+/// never closes, and Typst stops with `unclosed raw text`. `girsa-ksav`'s copy
+/// of this list in the pinned sefer-crates revision does not have it (#519);
+/// [`backticks`] covers what that crate writes until the pin is bumped.
+pub const MARKUP: &[char] = &['#', '[', ']', '\\', '$', '*', '_', '<', '>', '@', '`'];
 
 /// Escape a value for a Typst **content body** — the `[…]` form.
 #[must_use]
@@ -59,6 +64,31 @@ pub fn content(s: &str) -> String {
             out.push('\\');
         }
         out.push(c);
+    }
+    out
+}
+
+/// Escape the backticks a `[…]` body would read as raw text (#519).
+///
+/// `girsa-ksav` writes the `#ציטוט[…]` body and the `#מראה_מקום` body, and the
+/// revision pinned in `Cargo.toml` has no backtick in its markup list — a later
+/// revision adds it. A quoted passage containing one unpaired backtick was
+/// therefore written raw and Typst failed the whole compile with `unclosed raw
+/// text`. This is the same escape applied to what that crate writes, so the
+/// document compiles whatever the pin does.
+#[must_use]
+pub fn backticks(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    // How many backslashes stand immediately before this character. An odd
+    // number already escapes it — doubling the ones the crate wrote is not the
+    // fix, and a second backslash before `\`` would print one.
+    let mut slashes = 0usize;
+    for c in s.chars() {
+        if c == '`' && slashes % 2 == 0 {
+            out.push('\\');
+        }
+        out.push(c);
+        slashes = if c == '\\' { slashes + 1 } else { 0 };
     }
     out
 }
@@ -90,6 +120,18 @@ mod tests {
         // followed by the closing quote.
         assert_eq!(string_literal("a\\"), "\"a\\\\\"");
         assert_eq!(string_literal("say \"hi\""), "\"say \\\"hi\\\"\"");
+    }
+
+    /// The backtick opens raw text, so one unpaired one is an `unclosed raw
+    /// text` error for the whole document (#519).
+    #[test]
+    fn an_unpaired_backtick_is_escaped() {
+        assert_eq!(content("ראה ` כאן"), "ראה \\` כאן");
+        assert_eq!(backticks("ראה ` כאן"), "ראה \\` כאן");
+        // What the crate already wrote unescaped is escaped once, and one that
+        // already carries its backslash is left alone.
+        assert_eq!(backticks("a\\`b"), "a\\`b");
+        assert_eq!(backticks("a\\\\`b"), "a\\\\\\`b");
     }
 
     #[test]

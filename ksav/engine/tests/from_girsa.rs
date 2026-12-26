@@ -433,14 +433,31 @@ fn every_post_error_code_has_a_sentence_in_the_editor() {
 #[test]
 fn the_two_doors_into_a_citation_escape_the_same_characters() {
     use ksav_engine::escape;
+    // Everything the shared crate escapes, the engine escapes too.
+    for c in girsa_ksav::MARKUP {
+        assert!(
+            escape::MARKUP.contains(c),
+            "the engine does not escape {c:?}, which girsa-ksav does"
+        );
+    }
+    // **The one difference, and it is deliberate (#519).** An unpaired backtick
+    // opens raw text that never closes, so the engine escapes it; the pinned
+    // sefer-crates revision's list does not have it (a later revision adds it).
+    // The markup that crate writes therefore goes through
+    // `escape::backticks` on this side until the pin is bumped.
+    let extra: Vec<char> = escape::MARKUP
+        .iter()
+        .copied()
+        .filter(|c| !girsa_ksav::MARKUP.contains(c))
+        .collect();
     assert_eq!(
-        escape::MARKUP,
-        girsa_ksav::MARKUP,
-        "the engine and girsa-ksav disagree about what Typst reads as markup"
+        extra,
+        vec!['`'],
+        "the engine escapes characters the shared crate does not: {extra:?}"
     );
     // …and the two functions really do use their lists, rather than agreeing
     // about a constant neither of them reads.
-    let nasty: String = escape::MARKUP.iter().collect();
+    let nasty: String = girsa_ksav::MARKUP.iter().collect();
     assert_eq!(
         escape::content(&nasty),
         girsa_ksav::escape(&nasty),

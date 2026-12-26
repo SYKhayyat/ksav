@@ -610,7 +610,7 @@ export const HEBREW = {
  * `_` (emph), `<` and `>` (a label) and `@` (a ref), all of which appear in
  * Sefaria titles. Same feature, two doors, two documents.
  */
-export const MARKUP_ESCAPES = "#[]\\$*_<>@";
+export const MARKUP_ESCAPES = "#[]\\$*_<>@`";
 
 /**
  * Every paper the product offers, as `engine/src/lib.rs` measures it.

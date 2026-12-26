@@ -602,12 +602,22 @@ pub fn markup_at(packet: &SourcePacket, amount: Amount) -> String {
             if packet.text.trim().is_empty() {
                 String::new()
             } else {
-                format!("{}\n", girsa_ksav::quote_block(&packet.text))
+                // `escape::backticks`: the pinned `girsa-ksav` revision does not
+                // escape a backtick, and one unpaired one is an `unclosed raw
+                // text` error for the whole document (#519).
+                format!(
+                    "{}\n",
+                    crate::escape::backticks(&girsa_ksav::quote_block(&packet.text))
+                )
             }
         }
         Amount::Citation => format!(
             "{}\n",
-            girsa_ksav::mekor(&packet.display, Some(&packet.reference), packet.range)
+            crate::escape::backticks(&girsa_ksav::mekor(
+                &packet.display,
+                Some(&packet.reference),
+                packet.range
+            ))
         ),
     }
 }
@@ -668,9 +678,10 @@ pub fn linkify(prose: &str) -> Result<String, String> {
         if link.to > chars.len() || link.from >= link.to {
             continue;
         }
-        let markup: Vec<char> = girsa_ksav::live_citation(&link.text, &link.reference)
-            .chars()
-            .collect();
+        let markup: Vec<char> =
+            crate::escape::backticks(&girsa_ksav::live_citation(&link.text, &link.reference))
+                .chars()
+                .collect();
         chars.splice(link.from..link.to, markup);
     }
     Ok(chars.into_iter().collect())

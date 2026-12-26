@@ -19,7 +19,8 @@ import * as tabs from "./tabs";
 import * as runtime from "./runtime";
 import { updateContextBar } from "./contextbar";
 import { t } from "./i18n";
-import { narrowedTo, lineWindowOf, type Span } from "./narrowing";
+import { narrowAnchor, narrowAnswered, narrowedTo, lineWindowOf, type Span } from "./narrowing";
+import { onEditAnswer } from "./edits";
 import { narrowPreview, hasPageLines } from "./preview";
 import { settings, saveSettings } from "./settings";
 import { preambleOffset, scheduleCompile } from "./compile";
@@ -221,6 +222,24 @@ export const hasPaneView = (id: string): boolean => paneViews.has(id);
 export const paneViewEntries = (): IterableIterator<[string, EditorView]> => paneViews.entries();
 /** Every live editor, pane id not carried. */
 export const paneViewsAll = (): EditorView[] => [...paneViews.values()];
+
+/**
+ * A narrowing answer landing on the shelf redraws the boxes that asked (#442).
+ *
+ * The answer for a pinned note or a list of notes is the engine's, and it is
+ * read asynchronously: the box drew the pending span, and the landing of the
+ * answer is not a transaction. So every box narrowed to a note or a list is
+ * told the answer is in, and reads its span again. A test's stand-in view has
+ * no state field and no span to re-read.
+ */
+onEditAnswer(() => {
+  for (const v of paneViews.values()) {
+    const state = v.state as { field?: (f: unknown, b?: boolean) => unknown } | undefined;
+    if (!state || typeof state.field !== "function") continue;
+    const at = state.field(narrowAnchor, false);
+    if (typeof at === "object" && at !== null) v.dispatch({ effects: narrowAnswered.of(null) });
+  }
+});
 /** Give a pane its editor. */
 export const registerPaneView = (id: string, v: EditorView) => paneViews.set(id, v);
 /** Forget every editor: the tree is being rebuilt. */

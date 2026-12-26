@@ -51,7 +51,7 @@ import { headings, sectionAt, sectionEnd, type HeadingInfo } from "./headings";
 import type { LineWindow } from "./preview";
 import { docTextOf } from "./spans";
 import * as runtime from "./runtime";
-import { remembered, shelfState } from "./edits";
+import { forget, remembered, shelfState } from "./edits";
 import { indexGeneration } from "./notes";
 import { sameScope, type Scope } from "./views";
 import { t } from "./i18n";
@@ -231,16 +231,20 @@ export function notesSpan(doc: string, scope: Scope, caret: number | null = null
   // `under: "caret"` list is anchored on it (the key `listKey` made before
   // the answer moved to the engine). Keeping the caret out of the key means a
   // caret move in an ordinary list is the same question, not a new one.
+  // The answer is the engine's over the text and nothing else (#442): the note
+  // index generation is not part of the question, and keying it in re-asked
+  // the same question when the index landed for the same text — the box
+  // blinked back to pending between the two answers.
   const key =
     "narrowing:notes:" +
     JSON.stringify(scope) +
-    (scope.under === "caret" ? ":" + (caret ?? "-") : "") +
-    ":" +
-    indexGeneration();
+    (scope.under === "caret" ? ":" + (caret ?? "-") : "");
+  if (staleAsk(key, doc)) forget(key);
   const hit = shelfState(key, doc) === "hit";
-  const answer = remembered<Span>(key, doc, () =>
-    askNarrowing(doc, "notes", { scope, ...(caret === null ? {} : { caret }) }),
-  );
+  const answer = remembered<Span>(key, doc, () => {
+    ASKED_AT.set(key, indexGeneration());
+    return askNarrowing(doc, "notes", { scope, ...(caret === null ? {} : { caret }) });
+  });
   if (answer) {
     if (!hit) WHOLE_LISTS += 1;
     return answer;
@@ -296,12 +300,33 @@ export function showsAny(span: Span | null, from: number, to: number): boolean {
   return lo < pieces.length && pieces[lo].from <= to;
 }
 
+/**
+ * The note index generation an ask was made in, by key.
+ *
+ * The engine's answer is over the text and nothing else, so the generation is
+ * no part of a key: a list that landed for a text is the list for that text
+ * whatever the index does afterwards. But an ask still out was made against
+ * the index as it stood, and when the index moves (the rows installed after
+ * it was sent) that ask was answered no — the question is put again instead of
+ * waiting on it.
+ */
+const ASKED_AT = new Map<string, number>();
+
+/** The shelf slot under `key` is pending from before the index last moved. */
+function staleAsk(key: string, doc: string): boolean {
+  return shelfState(key, doc) === "pending" && ASKED_AT.get(key) !== indexGeneration();
+}
+
 /** The span of the note pinned with id — the engine's narrowing note answer. */
 export function noteSpan(doc: string, id: string): Span {
-  const key = "narrowing:note:" + id + ":" + indexGeneration();
-  const answer = remembered<Span>(key, doc, () =>
-    askNarrowing(doc, "note", { id }).then((span) => ({ ...span, kind: "note" as const })),
-  );
+  // Keyed on the note's id and the text, not the note index generation: the
+  // engine's answer for a text does not change when the index lands.
+  const key = "narrowing:note:" + id;
+  if (staleAsk(key, doc)) forget(key);
+  const answer = remembered<Span>(key, doc, () => {
+    ASKED_AT.set(key, indexGeneration());
+    return askNarrowing(doc, "note", { id }).then((span) => ({ ...span, kind: "note" as const }));
+  });
   if (answer) return answer;
   return { from: 0, to: 0, anchor: 0, title: "", kind: "note", empty: true, pending: true };
 }
@@ -491,6 +516,17 @@ function hiddenBy(state: EditorState, span: Span | null, pads: readonly number[]
   return Decoration.set(deco);
 }
 
+/**
+ * The answer to a narrowing ask has landed on the shelf (#442).
+ *
+ * `notesSpan` and `noteSpan` read the engine's answer off the shelf, and the
+ * answer is out until the round trip lands: the pane that asked was drawn from
+ * the conservative pending span, and no edit happened when the answer arrived.
+ * Dispatching this to a narrowed pane recomputes what it hides, so the box
+ * draws the note or the list the engine answered instead of the whole text.
+ */
+export const narrowAnswered = StateEffect.define<null>();
+
 /** What a narrowed pane hides, and what that was worked out from. */
 interface Hiding {
   span: Span | null;
@@ -530,7 +566,10 @@ export const hiding = StateField.define<Hiding>({
     // same text (#443): the list a box hides behind its headers is other notes
     // now, and the transaction saying so changes nothing else.
     const landed = prev.index !== indexGeneration();
-    if (!tr.docChanged && !told && !landed) return prev;
+    // The engine's answer for a note or a list of notes arriving on the shelf
+    // is no edit and moves nothing: the span it answers with is the change.
+    const answered = tr.effects.some((e) => e.is(narrowAnswered));
+    if (!tr.docChanged && !told && !landed && !answered) return prev;
     const span = narrowedTo(state);
     const pads = state.field(alignPads);
     // A caret the list is told and does not hang on leaves it the list it was.

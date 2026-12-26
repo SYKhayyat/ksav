@@ -157,7 +157,7 @@ export async function run() {
     settings.shell = { ...SHELL_DEFAULTS, ribbon: empty };
     const r = buildRibbon();
     check("the strip is empty but drawn", r.children[0].children[0].children.length, 0);
-    const bar = { setAttribute(k, v) { this[k] = v; } };
+    const bar = { setAttribute(k, v) { this[k] = v; }, getAttribute(k) { return this[k] ?? null; } };
     const toggle = menuToggle(bar);
     toggle.click();
     check("and ☰ still opens the menus", bar["data-folded"], "open");

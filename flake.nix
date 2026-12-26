@@ -186,7 +186,12 @@
           # The default shell plus `packages.texlive`, so `cargo test --test
           # latex` builds rather than skips. Its own shell because even the
           # smallest TeX Live is a few hundred megabytes.
-          tex = shell "tex" [ texlive ];
+          #
+          # pandoc and unzip for `editor-wordimport`, the one check in the
+          # `latex` group that makes a .docx and reads it back. Without them
+          # that check is not measured here, and `--require` turns the gap into
+          # a failure, so the shell that runs the group has to carry them.
+          tex = shell "tex" [ texlive pkgs.pandoc pkgs.unzip ];
         });
 
       packages = forAll (pkgs: { texlive = texliveFor pkgs; });

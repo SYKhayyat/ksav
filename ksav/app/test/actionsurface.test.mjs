@@ -70,6 +70,17 @@ export async function run() {
     /inAction\+\+;\s*\n\s*try\s*\{[\s\S]*?\}\s*finally\s*\{\s*\n\s*inAction--;/.test(AS),
   );
 
+  // ---- every shipped chord has an action behind it -------------------------
+  //
+  // #499: `selectTagWhole` and `selectTagBody` were in `DEFAULT_KEYS`, Help and
+  // the shortcut card, but not here — so the keys drawer could not rebind them
+  // and their Help rows ran nothing. Being in this table is what makes an id
+  // bindable and runnable; a chord with no entry here is a chord with no action.
+  for (const id of ["selectTagWhole", "selectTagBody"]) {
+    ok(`the tag-selection action "${id}" is in the registry`, ids.includes(id));
+    check(`actionById("${id}") finds it`, actionById(id)?.id, id);
+  }
+
   // ---- and the table still names real commands ----------------------------
   //
   // Spot checks across the sections rather than a count: these are the entries

@@ -112,90 +112,101 @@ export async function openDoc(id: string, opts: { handedOver?: boolean } = {}) {
   // from here to `refreshBaseline` happens in one turn, so a newer switch can
   // only overtake at this line and at the one after it.
   if (stale()) return;
+  // **Everything between here and the `finally` runs with saving suspended**,
+  // so a throw in any of it — a full store refusing the layout write, a view
+  // that cannot take the arriving state — used to leave `switching` true for
+  // the rest of the session. `scheduleSave` and `saveNow` both return early
+  // while it is set, and `saveNow` returns the queue's resolved promise, so
+  // every later save reported success and wrote nothing: the writer's text
+  // stopped reaching storage with no banner and no dot. The flag says how long
+  // a switch is in flight, and a switch that failed is not in flight.
   runtime.setSwitching(true);
-  stashFocused();
-  const leaving = runtime.currentDoc?.id ?? null;
-  // Leave the departing document the window it was arranged in (#352), before
-  // the arriving one replaces it and this tree becomes its own.
-  if (leaving && !opts.handedOver) {
-    const kept = layouts.portable(panestate.paneTree);
-    runtime.currentDoc.layout = kept;
-    await docs.rememberLayout(leaving, kept);
-    if (stale()) return;
+  try {
+    stashFocused();
+    const leaving = runtime.currentDoc?.id ?? null;
+    // Leave the departing document the window it was arranged in (#352), before
+    // the arriving one replaces it and this tree becomes its own.
+    if (leaving && !opts.handedOver) {
+      const kept = layouts.portable(panestate.paneTree);
+      runtime.currentDoc.layout = kept;
+      await docs.rememberLayout(leaving, kept);
+      if (stale()) return;
+    }
+    // Where each pane is standing, before the document is taken out from under
+    // them. The open set has one caret per document; a window has one per pane.
+    // **Unless the caller has already done it**, which is not an optimisation:
+    // this function yields twice before it reaches here, and a caller that has
+    // rebuilt the panes cannot wait that long — see `handOverPages`. By the time
+    // this line runs for such a caller, the pages on screen are the *arriving*
+    // document's, and filing them under the departing one would put one sefer's
+    // layout under another sefer's name, which is the defect this whole mechanism
+    // exists to close.
+    if (!opts.handedOver) {
+      rememberPlaces(leaving);
+      // Keep this document's pages before anything points somewhere else, so
+      // coming back to it shows it rather than a blank pane and a wait. See
+      // `showPagesFor` for the other half, and `preview.ts` for why the pages are
+      // kept at all.
+      if (leaving) rememberPages(leaving);
+    }
+    runtime.setCurrentDoc(next);
+    docs.setCurrentId(next.id);
+    warnForeignCode(next.body);
+    // The incoming document is a different text; its first spell check must be a
+    // full one, and the outgoing document's dirty region has no meaning here.
+    spellCheckFromScratch();
+    // Same rule, for the same reason, one line further out: a warning the writer
+    // waved away is a fact they accepted about *that* sefer — its fonts, its
+    // apparatus — and carrying it here would hide a true thing about this one.
+    forgetDismissed();
+    if (!opendocs.isOpen(id)) {
+      // Built raw; `syncGlobals` below gives each box the drawing its mode asks for.
+      opendocs.put({ id, state: docswitchWiring().makeState(next.body, false), scrollTop: 0 });
+    }
+    const entry = opendocs.focus(id)!;
+    // `null` is a document in the open set that no editor has held yet — the
+    // document a window opened with, when that window's only box is a preview
+    // (#385). Built raw here for the same reason the line above builds it raw.
+    showInEveryPane(entry.state ?? docswitchWiring().makeState(next.body, false));
+    // **A state put into every pane carries the focused pane's scope** (#414).
+    // `setState` swaps the whole `EditorState`, narrowing included, so a notes box
+    // beside the body came up showing the whole incoming document until the next
+    // full render. `panehost.ts` puts each new pane's scope back when it draws
+    // one; a document switch has to do the same for every box it restates.
+    for (const leaf of panes.leaves(panestate.paneTree)) {
+      if (panes.drawn(leaf) !== "source") continue;
+      const v = panestate.paneViewOf(leaf.id);
+      if (v) paneview.narrowToScope(v, leaf.view.scope);
+    }
+    // The window the arriving document was last arranged in, or the one its
+    // notes give it (#352). An identical arrangement keeps every live view and
+    // its place. A caller that handed over has already put its own tree on screen
+    // — a tab's arrangement is the tab's, and applying the document's over it
+    // threw away the tab's panes and any pane just moved into it.
+    // Read before anything below can file a window for this document.
+    const ownLayout = next.layout;
+    const arriving = layouts.layoutOf(next);
+    if (!opts.handedOver && layouts.shape(arriving) !== layouts.shape(panestate.paneTree)) {
+      panestate.setPaneTree(arriving);
+      panestate.setFocusedPane(null);
+      panestate.paneWiring().rebuildPanes();
+    }
+    // Which arrangement this document opened in, for the note index that lands
+    // after this function returns (#443): the derived default when it had no
+    // saved window of its own, nothing when it had one.
+    windowOpened({ id: next.id, body: next.body, layout: ownLayout }, panestate.paneTree);
+    docswitchWiring().syncGlobals();
+    if (runtime.view) runtime.view.scrollDOM.scrollTop = entry.scrollTop;
+    // …and then each pane that has been in this document before goes back to
+    // where it was, which the line above can only answer for the focused one.
+    restorePlaces(id);
+    // The word and character count describes the text on screen, and a document
+    // opened or imported reached no keystroke to ask for it (#347): the status bar
+    // went on counting the document that was closed.
+    updateCounts();
+  } finally {
+    runtime.setSwitching(false);
   }
-  // Where each pane is standing, before the document is taken out from under
-  // them. The open set has one caret per document; a window has one per pane.
-  // **Unless the caller has already done it**, which is not an optimisation:
-  // this function yields twice before it reaches here, and a caller that has
-  // rebuilt the panes cannot wait that long — see `handOverPages`. By the time
-  // this line runs for such a caller, the pages on screen are the *arriving*
-  // document's, and filing them under the departing one would put one sefer's
-  // layout under another sefer's name, which is the defect this whole mechanism
-  // exists to close.
-  if (!opts.handedOver) {
-    rememberPlaces(leaving);
-    // Keep this document's pages before anything points somewhere else, so
-    // coming back to it shows it rather than a blank pane and a wait. See
-    // `showPagesFor` for the other half, and `preview.ts` for why the pages are
-    // kept at all.
-    if (leaving) rememberPages(leaving);
-  }
-  runtime.setCurrentDoc(next);
-  docs.setCurrentId(next.id);
-  warnForeignCode(next.body);
-  // The incoming document is a different text; its first spell check must be a
-  // full one, and the outgoing document's dirty region has no meaning here.
-  spellCheckFromScratch();
-  // Same rule, for the same reason, one line further out: a warning the writer
-  // waved away is a fact they accepted about *that* sefer — its fonts, its
-  // apparatus — and carrying it here would hide a true thing about this one.
-  forgetDismissed();
-  if (!opendocs.isOpen(id)) {
-    // Built raw; `syncGlobals` below gives each box the drawing its mode asks for.
-    opendocs.put({ id, state: docswitchWiring().makeState(next.body, false), scrollTop: 0 });
-  }
-  const entry = opendocs.focus(id)!;
-  // `null` is a document in the open set that no editor has held yet — the
-  // document a window opened with, when that window's only box is a preview
-  // (#385). Built raw here for the same reason the line above builds it raw.
-  showInEveryPane(entry.state ?? docswitchWiring().makeState(next.body, false));
-  // **A state put into every pane carries the focused pane's scope** (#414).
-  // `setState` swaps the whole `EditorState`, narrowing included, so a notes box
-  // beside the body came up showing the whole incoming document until the next
-  // full render. `panehost.ts` puts each new pane's scope back when it draws
-  // one; a document switch has to do the same for every box it restates.
-  for (const leaf of panes.leaves(panestate.paneTree)) {
-    if (panes.drawn(leaf) !== "source") continue;
-    const v = panestate.paneViewOf(leaf.id);
-    if (v) paneview.narrowToScope(v, leaf.view.scope);
-  }
-  // The window the arriving document was last arranged in, or the one its
-  // notes give it (#352). An identical arrangement keeps every live view and
-  // its place. A caller that handed over has already put its own tree on screen
-  // — a tab's arrangement is the tab's, and applying the document's over it
-  // threw away the tab's panes and any pane just moved into it.
-  // Read before anything below can file a window for this document.
-  const ownLayout = next.layout;
-  const arriving = layouts.layoutOf(next);
-  if (!opts.handedOver && layouts.shape(arriving) !== layouts.shape(panestate.paneTree)) {
-    panestate.setPaneTree(arriving);
-    panestate.setFocusedPane(null);
-    panestate.paneWiring().rebuildPanes();
-  }
-  // Which arrangement this document opened in, for the note index that lands
-  // after this function returns (#443): the derived default when it had no
-  // saved window of its own, nothing when it had one.
-  windowOpened({ id: next.id, body: next.body, layout: ownLayout }, panestate.paneTree);
-  docswitchWiring().syncGlobals();
-  if (runtime.view) runtime.view.scrollDOM.scrollTop = entry.scrollTop;
-  // …and then each pane that has been in this document before goes back to
-  // where it was, which the line above can only answer for the focused one.
-  restorePlaces(id);
-  // The word and character count describes the text on screen, and a document
-  // opened or imported reached no keystroke to ask for it (#347): the status bar
-  // went on counting the document that was closed.
-  updateCounts();
-  runtime.setSwitching(false);
   // The binding and the "as we found it" mtime stamp have no bearing on what is
   // drawn — `markInSync` in particular is a real filesystem stat, over IPC on
   // the desktop, on a path that may be a synced or network drive. Resolve them

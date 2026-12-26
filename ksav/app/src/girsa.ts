@@ -468,14 +468,26 @@ function onMekorosKey(e: KeyboardEvent, move: (by: number) => void, take: () => 
   }
 }
 
-async function dropIntoGirsa(phrase: string): Promise<void> {
+export async function dropIntoGirsa(phrase: string): Promise<void> {
   closeMekoros();
   const girsa = sourcesOf(runtime.backend);
   if (!girsa) {
     setStatus(t("girsaNeedsApp"), "");
     return;
   }
-  await girsa.searchInGirsa(phrase).catch(() => {});
+  try {
+    await girsa.searchInGirsa(phrase);
+  } catch (e) {
+    // A search Girsa refused or never received is not *opened*. The `.catch(()
+    // => {})` this replaces swallowed the refusal and then printed the success
+    // line over it — the writer read *Opened the search in Girsa* about a
+    // window that never opened, which is the one sentence they could have
+    // acted on (is it running? is it the right version?) said as its opposite.
+    // The other routes to Girsa already answer through `troubleSaid`.
+    const bad = troubleSaid(e, "reach_girsa");
+    setStatus(bad.said, "err", bad.detail);
+    return;
+  }
   setStatus(t("openedInGirsa"), "");
 }
 

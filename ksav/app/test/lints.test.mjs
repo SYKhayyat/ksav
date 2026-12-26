@@ -89,6 +89,35 @@ export async function run() {
     }
 
     {
+    {
+      // The documents §1 established the compiler accepts. That they are legal
+      // — `brackets analyze` reports no problem and heals nothing — is the
+      // engine's answer, held in `test/rules/editrules.mjs` ("the legal
+      // documents have nothing to heal and are left alone"). What is driven
+      // here is the dispatch: the heal declines every one of them and leaves it
+      // byte-identical.
+      const legal = [
+        `#רשימה(פריט[דברי רש"י],)\n`,
+        `#הערה_זרם("a)b")[גוף]\n`,
+        `#הדגשה[סוגר \\] בתוך]\n`,
+        "טקסט) מיותר\n",
+        "שלום (עולם\n",
+        ")טקסט(\n",
+        "1) פריט ראשון\n",
+        "#הדגשה[מודגש (ולא נסגר]\n",
+      ];
+      for (const doc of legal) {
+        const v = fakeView(doc, 0);
+        const edits = stubEdits({ brackets: () => ({ problems: [], edits: [], healed: doc }) });
+        try {
+          check(`nothing to heal in ${JSON.stringify(doc.slice(0, 18))}`, await healAll(v), 0);
+          check("leaving the source byte-identical", v.text(), doc);
+        } finally {
+          edits.restore();
+        }
+      }
+    }
+
       // Nothing to repair: no dispatch at all, and the source is byte-identical.
       const doc = "טקסט ללא בעיה\n";
       const v = fakeView(doc, 0);

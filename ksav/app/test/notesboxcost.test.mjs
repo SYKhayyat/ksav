@@ -82,6 +82,7 @@ import {
 } from "../.tmp-test/narrowing.mjs";
 import { carryIndex, notesIn } from "../.tmp-test/notes.mjs";
 import { inline, install } from "./noterows.mjs";
+import { stream } from "./soup.mjs";
 import { stubHeadings, settleHeadings } from "./fakeheadings.mjs";
 import { installScanEdit } from "./fakescan.mjs";
 import * as panes from "../.tmp-test/panes.mjs";
@@ -286,9 +287,8 @@ export async function run() {
     ];
     // Whole documents, one per shape, with the engine's rows installed for
     // each (#443): alone, one inside another, three deep, and one carrying an
-    // id. (The random bracket-soup walk this used to run over 300 generated
-    // documents read its note ranges from `notesIn`; the rows are the engine's
-    // now, so the shapes it covered are written out here.)
+    // id. The generated sweep below builds the same shapes at random into 300
+    // more documents, as the random bracket-soup walk this replaced did.
     const DOCS = [
       {
         text: "א#הערה[ראשונה] ב#הערה[שנייה] ג.",
@@ -319,13 +319,85 @@ export async function run() {
         ],
       },
     ];
+    // The generated half: 300 documents nobody wrote, each a random run of
+    // whole notes, nested notes and non-note filler, with every note's row
+    // recorded as it is emitted. The old random bracket-soup walk read its
+    // rows from `notesIn` — the TypeScript walk, deleted in #443 — which is
+    // why it was dropped for the five fixtures above; this brings the
+    // combination sweep back with rows the generator knows by construction.
+    const next = stream(238);
+    const noteRow = (at, marker, body, { depth = 0, command = "הערה" } = {}) => {
+      const bodyFrom = at + marker.length;
+      const bodyTo = bodyFrom + body.length;
+      return { from: at, to: bodyTo + 1, bodyFrom, bodyTo, hasBody: true, command, depth, series: "הערה", deferred: null };
+    };
+    const NESTED2 = `#הערה[חיצונית #הערה[פנימית] עוד]`;
+    const NESTED3 = `#הערה[א #הערה[ב #הערה[ג]]]`;
+    const WITH_ARG = `#הערה(מזהה: "n")[גוף]`;
+    const WHOLE = [
+      { text: `#הערה[ראשונה]`, rows: (at) => [noteRow(at, "#הערה[", "ראשונה")] },
+      {
+        text: NESTED2,
+        rows: (at) => {
+          const outer = NESTED2.slice("#הערה[".length, -1);
+          const inner = "#הערה[".length + outer.indexOf("#הערה[");
+          return [
+            noteRow(at, "#הערה[", outer),
+            noteRow(at + inner, "#הערה[", "פנימית", { depth: 1 }),
+          ];
+        },
+      },
+      {
+        text: NESTED3,
+        rows: (at) => {
+          const outer = NESTED3.slice("#הערה[".length, -1);
+          const midFrom = "#הערה[".length + outer.indexOf("#הערה[");
+          const midBody = outer.slice(outer.indexOf("#הערה[") + "#הערה[".length, -1);
+          const inner = midFrom + "#הערה[".length + midBody.indexOf("#הערה[");
+          return [
+            noteRow(at, "#הערה[", outer),
+            noteRow(at + midFrom, "#הערה[", midBody, { depth: 1 }),
+            noteRow(at + inner, "#הערה[", "ג", { depth: 2 }),
+          ];
+        },
+      },
+      { text: WITH_ARG, rows: (at) => [noteRow(at, `#הערה(מזהה: "n")[`, "גוף")] },
+    ];
+    const FILLER = [
+      "מילה ",
+      `רש"י `,
+      " ",
+      "\n",
+      "[",
+      "]",
+      "(",
+      ")",
+      " /* הערה */ ",
+      "#הדגשה[א]",
+      "#רשימה(פריט[ב],)",
+    ];
+    const GENERATED = [];
+    for (let d = 0; d < 300; d += 1) {
+      let text = "";
+      const rows = [];
+      for (let i = 3 + Math.floor(next() * 6); i > 0; i -= 1) {
+        if (next() < 0.5) {
+          const w = WHOLE[Math.floor(next() * WHOLE.length)];
+          rows.push(...w.rows(text.length));
+          text += w.text;
+        } else {
+          text += FILLER[Math.floor(next() * FILLER.length)];
+        }
+      }
+      GENERATED.push({ text, rows: () => rows });
+    }
     let lists = 0;
     let several = 0;
     let bodies = 0;
     let outOfOrder = null;
     let wrong = null;
     let wrongReach = null;
-    for (const { text, rows } of DOCS) {
+    for (const { text, rows } of [...DOCS, ...GENERATED]) {
       install(text, rows(text));
       for (const scope of scopes) {
         for (const caret of [0, Math.floor(text.length / 2), text.length]) {
@@ -344,7 +416,7 @@ export async function run() {
         }
       }
     }
-    ok("the documents have lists of several notes in them", several > 10 && bodies > 40, `${bodies} bodies in ${lists} lists, ${several} of them of several`);
+    ok("the documents have lists of several notes in them", several > 300 && bodies > 1500, `${bodies} bodies in ${lists} lists, ${several} of them of several`);
     check("the bodies of a list stand in file order and apart", outOfOrder, null);
     check("a body inside a stretch is found the short way wherever the walk finds one", wrong, null);
     check("and a body that reaches a stretch is, too", wrongReach, null);

@@ -421,6 +421,32 @@ async function main() {
     const gershayim = await ask("/brackets", { text: "#טבלה(עמודות: 2, תא[רש\"י], תא[שו\"ע])\n", op: "analyze" });
     same("brackets · analyze · a gershayim is a letter, not a quote", gershayim.problems?.length, 0);
 
+    // The documents that are legal — §1 of the audit established the compiler
+    // accepts every one. A heal that fires on any of them is the bug that was
+    // live: it deleted a real closing paren, a real closing bracket, and
+    // appended a bogus `]`. Held at the source here, because the analysis is
+    // the engine's now (#444); `lints.test.mjs` holds the dispatch on the same
+    // list.
+    const legal = [
+      `#רשימה(פריט[דברי רש"י],)\n`,
+      `#הערה_זרם("a)b")[גוף]\n`,
+      `#הדגשה[סוגר \\] בתוך]\n`,
+      "טקסט) מיותר\n",
+      "שלום (עולם\n",
+      ")טקסט(\n",
+      "1) פריט ראשון\n",
+      "#הדגשה[מודגש (ולא נסגר]\n",
+    ];
+    const unclean = [];
+    for (const text of legal) {
+      const answer = await ask("/brackets", { text, op: "analyze" });
+      if (answer.problems?.length !== 0 || answer.healed !== text) {
+        unclean.push({ text, problems: answer.problems?.length ?? null, healed: answer.healed });
+      }
+    }
+    same("brackets · analyze · the legal documents have nothing to heal and are left alone", unclean, []);
+
+
     const mixed = "#הדגשה[א #הערה(ב) ג]";
     const inside = mixed.indexOf("ב") + 1;
     const inner = await ask("/brackets", { text: mixed, op: "move-out", pos: inside, mode: "innermost" });

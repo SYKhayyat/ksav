@@ -529,7 +529,7 @@ mod tests {
         let text = "פתיחה #הדגשה[חזק] וסוף #הערה[הערה כאן] ועוד";
         let at = |needle: &str| text[..text.find(needle).unwrap()].encode_utf16().count();
         let len = text.encode_utf16().count();
-        let ranges = vec![
+        let ranges = [
             (0usize, len),
             (at("חזק"), at("חזק") + 3),
             (at("הערה כאן"), at("הערה כאן") + 8),

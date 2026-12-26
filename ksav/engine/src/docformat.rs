@@ -581,7 +581,7 @@ fn resolve_deferred(text: &str) -> (String, Vec<Warning>) {
     // Written into pieces and joined once. `replace_range` per edit moved the
     // whole tail of the text, so a sefer with a body for every note copied
     // itself a few thousand times.
-    edits.sort_by(|a, b| b.0.cmp(&a.0));
+    edits.sort_by_key(|b| std::cmp::Reverse(b.0));
     let mut parts: Vec<String> = Vec::new();
     let mut cursor = text.len();
     for (from, to, insert) in edits {

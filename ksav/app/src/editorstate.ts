@@ -332,7 +332,7 @@ export function buildExtensions(writer: boolean, deps: StateDeps): Extension[] {
             // plain paste, but the writer must be told the packet was not
             // applied rather than watching it disappear silently.
             if ((runtime.currentDoc?.id ?? null) !== pastedDoc) {
-              setStatus(t("sourcePastedOtherDoc"), "warn");
+              runtime.holdStatus(t("sourcePastedOtherDoc"), "warn");
               return;
             }
             // Only if the text this put in is still there. A reader who kept

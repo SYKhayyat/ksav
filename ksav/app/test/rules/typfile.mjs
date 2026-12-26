@@ -83,8 +83,11 @@ const HEADER = 1024;
  * It may fall and it may not grow: this number is the weight a writer's exported
  * file carries for every sefer they send somewhere. A prelude that grows is a
  * decision about every export — taken deliberately, with this line in the diff.
+ *
+ * Raised from 541_900 for #500: a heading suffix with no number is now
+ * printed after the title in the contents, which means rebuilding that entry.
  */
-const PRELUDE = 541_900;
+const PRELUDE = 542_900;
 
 const results = [];
 const record = (id, ok, detail) => {

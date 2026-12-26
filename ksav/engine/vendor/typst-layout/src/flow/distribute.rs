@@ -514,7 +514,22 @@ impl<'a, 'b> Distributor<'a, 'b, '_, '_, '_> {
             // the flow, restore the saved checkpoint to move the sticky
             // suffix to the next region.
             if let Some(snapshot) = self.sticky.take() {
-                self.restore(snapshot)
+                // Ksav #386: do not migrate a sticky group that starts at the
+                // top of the region. Restoring it would leave the region empty
+                // and the next region would start on the same group with the
+                // same footnote height — for a heading whose note is long
+                // enough to fill the page, that is an endless run of empty
+                // pages. The note entries we rolled back above made the group
+                // taller, which is what exposes this; upstream escaped it only
+                // by leaving the entries behind. If nothing was placed before
+                // the group, keep the group here and let the following frame
+                // migrate instead.
+                let moved = self.items[..snapshot.items]
+                    .iter()
+                    .any(|item| !item.migratable());
+                if moved {
+                    self.restore(snapshot);
+                }
             }
         }
 

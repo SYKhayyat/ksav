@@ -13,6 +13,10 @@ import { dismissForeignHydra } from "./hydra";
 import * as chrome from "./ribbon";
 import * as structure from "./structure";
 import { canAddContents, headings } from "./headings";
+  // Leaving a structure drops its strip at once, from the local scan.
+  if (runtime.view) {
+    dropStaleContextBar(docTextOf(runtime.view.state.doc), runtime.view.state?.selection?.main?.head ?? 0);
+  }
 import * as styles from "./styles";
 import { listEdit, onEditAnswer, remembered } from "./edits";
 import type { ListEditAnswer } from "./api";
@@ -80,27 +84,29 @@ export function contextBar(): HTMLElement {
 const CONTEXT_QUIET_MS = 250;
 let contextTimer: number | undefined;
 
+function askAboutDocument(): void {
+  if (!runtime.view) return;
+  const doc = docTextOf(runtime.view.state.doc);
+  headings(doc);
+  canAddContents(doc);
+}
+
 export function updateContextBar() {
   if (typeof window === "undefined") return;
-  // Ask for the heading rows as soon as the text changes, not a quiet beat
-  // later: every synchronous reader of them — the paragraph-style box, the
-  // context strip and narrowing a pane to its section — answers conservatively
-  // until that answer lands, and an action pressed in that window was refused
-  // for a section that was there.
-  //
-  // The contents question is asked here for the same reason: the menu row for a
-  // table of contents reads it synchronously, and its conservative answer is
-  // "the document already has one", so a menu opened before the engine answered
-  // greyed the row out on a document that had none.
+  // Leaving a structure drops its strip at once, from the local scan.
   if (runtime.view) {
-    const doc = docTextOf(runtime.view.state.doc);
-    headings(doc);
-    canAddContents(doc);
-    dropStaleContextBar(doc, runtime.view.state?.selection?.main?.head ?? 0);
+    dropStaleContextBar(docTextOf(runtime.view.state.doc), runtime.view.state?.selection?.main?.head ?? 0);
   }
   if (contextTimer !== undefined) return;
+  // Ask the engine on the first change of a burst, not only a quiet beat later:
+  // the paragraph-style box, the context strip and the contents menu row answer
+  // conservatively until the answer lands, so a menu opened just after loading
+  // greyed out a row that applied. The later keystrokes of the burst wait for
+  // the beat: asking for each put a whole-document request per letter.
+  askAboutDocument();
   contextTimer = window.setTimeout(() => {
     contextTimer = undefined;
+    askAboutDocument();
     drawContextBar();
   }, CONTEXT_QUIET_MS);
 }

@@ -1243,6 +1243,7 @@ export const HE: Dict = {
   refreshRetarget: "עדכן את מראי המקומות",
   refreshRetargeted: "מראי המקומות עודכנו",
   sourcePasted: `הודבק מקור מ${GIRSA} — עם מראה המקום`,
+  sourcePastedOtherDoc: `התקבל מקור מ${GIRSA} לאחר שהמסמך הפעיל התחלף — ההדבקה נשארה טקסט רגיל`,
   sourceArrived: `התקבל מקור מ${GIRSA} — %s`,
   selectAPhrase: "סמנו ביטוי כדי לחפש את מקורו",
   askingGirsa: `שואל את ${GIRSA}…`,

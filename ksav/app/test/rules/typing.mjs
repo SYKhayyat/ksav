@@ -260,6 +260,32 @@ try {
     await page.unroute("**/clipboard-source", clip);
   }
   {
+    // A packet that answers after the writer switched documents cannot be put
+    // into the new document, and the loss must be said rather than silent.
+    let release;
+    const arrived = new Promise((r) => {
+      release = r;
+    });
+    const delayed = async (route) => {
+      await arrived;
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ markup: "#ציטוט[מקור] " }) });
+    };
+    await page.route("**/clipboard-source", delayed);
+    await put("ראשון שני", 6);
+    await paste("שורה ראשונה");
+    await page.keyboard.press("Control+Alt+Shift+T");
+    await page.waitForTimeout(1200);
+    release();
+    await page.waitForTimeout(500);
+    const status = await page.locator("#status").textContent();
+    record("a source packet answering after a document switch says it was not applied", /המסמך הפעיל התחלף|active document changed/u.test(status ?? ""), JSON.stringify(status));
+    await page.locator("#tabstrip .tab .tab-main").first().click();
+    await page.waitForTimeout(1000);
+    const back = await doc();
+    record("…while the original paste stayed plain text", back === "ראשון שורה ראשונהשני", JSON.stringify(back));
+    await page.unroute("**/clipboard-source", delayed);
+  }
+  {
     // A clipboard with HTML and no plain text: whatever goes in, no markup
     // of the page's goes with it.
     await put("ראשון שני", 6);

@@ -300,6 +300,7 @@ export function buildExtensions(writer: boolean, deps: StateDeps): Extension[] {
         if (!sources || !plain) return false;
         e.preventDefault();
         const at = v.state.selection.main;
+        const pastedDoc = runtime.currentDoc?.id ?? null;
         // Every range, not just the main one.
         //
         // CodeMirror's own paste inserts into all of them; this replaced
@@ -326,6 +327,14 @@ export function buildExtensions(writer: boolean, deps: StateDeps): Extension[] {
           .clipboardSource()
           .then((markup) => {
             if (!markup) return;
+            // The captured view now belongs to whichever document is active.
+            // Replacing text in another document is worse than leaving the
+            // plain paste, but the writer must be told the packet was not
+            // applied rather than watching it disappear silently.
+            if ((runtime.currentDoc?.id ?? null) !== pastedDoc) {
+              setStatus(t("sourcePastedOtherDoc"), "warn");
+              return;
+            }
             // Only if the text this put in is still there. A reader who kept
             // typing while the clipboard was being read has moved on, and
             // rewriting what is under their caret now would be worse than

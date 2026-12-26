@@ -19,6 +19,15 @@
 // of the nested run. Every offset is owned by exactly one run, each run is
 // walked in its own direction, and the runs are read in the order the base
 // direction of the line lays them out.
+//
+// The `runs` handed in are CodeMirror's own `view.bidiSpans(line)`, whose order
+// is **visual**, not logical: left-to-right for an LTR line and right-to-left
+// for an RTL one. With one level of nesting that happens to be the logical
+// order too, which is why a line like `שלום hello עולם` walks correctly, but a
+// line with nested runs (a number inside a Hebrew word inside an English line)
+// arrives in a different order. The runs are therefore checked against their
+// logical partition, not against the array's order, and the array's own order
+// is what says where the eye meets each run.
 
 /** One bidi run of a line: offsets relative to the line's start. */
 export interface Run {
@@ -38,39 +47,44 @@ export interface Run {
 export function visualOrder(length: number, runs: readonly Run[], baseRtl: boolean): number[] | null {
   if (length === 0) return [0];
   if (!runs.length) return null;
-  // The runs must tile the line exactly: each begins where the previous ended
-  // and the last ends at the line's end. Anything else is not a bidi layout.
+  // The runs must tile the line logically: each logical span begins where the
+  // previous logical one ended and the last ends at the line's end. The array
+  // itself is in visual order, so it does not have to be sorted by `from`.
+  const logical = runs.map((r, i) => ({ r, i })).sort((a, b) => a.r.from - b.r.from || a.r.to - b.r.to);
   let at = 0;
-  for (const r of runs) {
+  for (const { r } of logical) {
     if (r.from !== at || r.to < r.from) return null;
     at = r.to;
   }
   if (at !== length) return null;
 
+  // Which run owns each boundary offset, 0..length. A boundary shared by two
+  // runs belongs to the deeper run (higher level); when the levels are equal
+  // the logically earlier run keeps it, as before.
+  const owner = new Int32Array(length + 1).fill(-1);
+  owner[logical[0].r.from] = logical[0].i;
+  owner[logical[logical.length - 1].r.to] = logical[logical.length - 1].i;
+  for (let i = 0; i + 1 < logical.length; i++) {
+    const a = logical[i];
+    const b = logical[i + 1];
+    if (a.r.to !== b.r.from) return null;
+    owner[a.r.to] = a.r.level >= b.r.level ? a.i : b.i;
+  }
   const owned: number[][] = runs.map(() => []);
   for (let i = 0; i < runs.length; i++) {
     const r = runs[i];
     for (let pos = r.from + 1; pos < r.to; pos++) owned[i].push(pos);
-  }
-  // The two ends of the line belong to the runs that touch them.
-  owned[0].push(runs[0].from);
-  owned[runs.length - 1].push(runs[runs.length - 1].to);
-  // A boundary between two runs belongs to the deeper run. When the levels are
-  // equal the two runs are of the same direction and the boundary is an
-  // ordinary one; the left run keeps it.
-  for (let i = 0; i + 1 < runs.length; i++) {
-    const boundary = runs[i].to;
-    const owner = runs[i + 1].level > runs[i].level ? i + 1 : i;
-    owned[owner].push(boundary);
+    if (owner[r.from] === i) owned[i].push(r.from);
+    if (owner[r.to] === i) owned[i].push(r.to);
   }
   // Inside a run the eye moves in the run's direction.
   for (let i = 0; i < runs.length; i++) {
     if (runs[i].level % 2) owned[i].sort((a, b) => b - a);
     else owned[i].sort((a, b) => a - b);
   }
-  // And the runs themselves stand in the base direction's order: an RTL line
-  // starts with its logical first run on the right, so the eye meets the last
-  // run first.
+  // The runs arrive in the document's own visual order: left to right for an
+  // LTR line, right to left for an RTL one. Read an RTL line's runs in reverse
+  // so the answer is always from the left edge of the line to the right.
   const out: number[] = [];
   if (baseRtl) for (let i = runs.length - 1; i >= 0; i--) out.push(...owned[i]);
   else for (let i = 0; i < runs.length; i++) out.push(...owned[i]);

@@ -17,7 +17,7 @@ import * as runtime from "./runtime";
 import * as save from "./save";
 import { reportSaveFailure, saveNow } from "./save";
 import { setStatus, closeMenus, rerenderChrome } from "./runtime";
-import { t, tf } from "./i18n";
+import { tf } from "./i18n";
 import { insertSnippet } from "./insertion";
 import { scheduleCompile } from "./compile";
 import { pickFile, readAsDataUrl, humanSize } from "./dom";
@@ -69,7 +69,10 @@ export async function attachAsset(f: File, kind: DocAsset["kind"]): Promise<stri
     return null;
   }
   if (!(await roomFor(f.size))) {
-    setStatus(t("storageFull"), "err");
+    // Not `storageFull`: that says "your text is not being saved", which is
+    // true of a failing save and false of an image attach — the document's
+    // text was never in danger here. Nothing was attached, and it says so.
+    setStatus(tf("assetNoRoom", f.name), "err");
     return null;
   }
   const name = docs.uniqueAssetName(doc.assets, f.name);

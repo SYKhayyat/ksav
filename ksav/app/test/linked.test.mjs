@@ -20,7 +20,6 @@ import {
   rememberInterweave,
   sortCommentary,
   sortDocument,
-  withDeclaration,
 } from "../.tmp-test/linked.mjs";
 import * as runtime from "../.tmp-test/runtime.mjs";
 import { settings } from "../.tmp-test/settings.mjs";
@@ -65,6 +64,13 @@ function stubLinked(answer = {}) {
           commentary: answer.notes ?? [],
         };
       }
+      if (req.op === "write-declaration") {
+        if (!req.declaration) return { text: req.text, declared: false };
+        const lines = req.text.split("\n");
+        return lines.includes(req.declaration)
+          ? { text: req.text, declared: false }
+          : { text: `${req.declaration}\n${req.text}`, declared: true };
+      }
       return {};
     },
   });
@@ -76,47 +82,36 @@ export async function run() {
   try {
     // ------------------------------------------------ the declaration the flag writes
     {
-      const doc = "טקסט הפירוש.\n";
-      const added = withDeclaration(doc, "פירוש", DECL_RESERVE);
-      ok("a document with no declaration gets one", added.declared);
-      check("written at the top, on a line of its own", added.text.split("\n")[0], DECL_RESERVE);
-      ok("and the text below it is untouched", added.text.endsWith(doc));
-
-      const again = withDeclaration(added.text, "פירוש", DECL_RESERVE);
-      notOk("writing the same declaration again is not a change", again.declared);
-      check("and the text is identical", again.text, added.text);
-
-      // A re-sort under the other flag rewrites the line rather than adding a
-      // second declaration of the same channel.
-      const flipped = withDeclaration(added.text, "פירוש", DECL_APPEND);
-      ok("flipping the flag rewrites the declaration", flipped.declared);
-      check("to the other placement", flipped.text.split("\n")[0], DECL_APPEND);
-      check("and there is still one declaration", flipped.text.split(DECL_APPEND).length - 1, 1);
-      notOk("the old one is gone", flipped.text.includes(DECL_RESERVE));
-    }
-
-    // ------------------------------------------------ an edit is the sorted text plus the flag
-    {
+      // The declaration line is written by the engine (`write-declaration`):
+      // the engine reads the document's own declaration and answers with the
+      // text that stands under it. No second reader lives in the view.
       const before = `#כותרת1[ב]\nפירוש ב\n\n#כותרת1[א]\nפירוש א\n`;
       const sorted = `#כותרת1[א]\nפירוש א\n\n#כותרת1[ב]\nפירוש ב\n`;
       const plan = { interweave: "reserve", channel: "פירוש", declarations: [DECL_RESERVE], base: [], commentary: [{}] };
-      const edit = linkedEdit(before, sorted, 2, plan, "reserve");
-      check("the edit carries the sorted text", edit.text.startsWith(DECL_RESERVE), true);
+      const stub = stubLinked();
+      const edit = await linkedEdit(before, sorted, 2, plan, "reserve");
+      check("the declaration is the engine's write-declaration op", stub.seen[0].op, "write-declaration");
+      check("it sends the sorted text", stub.seen[0].text, sorted);
+      check("the channel to declare", stub.seen[0].channel, "פירוש");
+      check("and the declaration line to write", stub.seen[0].declaration, DECL_RESERVE);
+      check("the edit carries the answer's text", edit.text, `${DECL_RESERVE}\n${sorted}`);
       ok("it says how many units moved", edit.moved === 2);
       check("and the flag it was taken under", edit.flag, "reserve");
       ok("and that a declaration was written", edit.declared);
 
       // A commentary with no notes of its own gets no channel declared for them.
-      const bare = linkedEdit(before, sorted, 2, { ...plan, commentary: [] }, "append");
+      const bare = await linkedEdit(before, sorted, 2, { ...plan, commentary: [] }, "append");
       check("no notes, no declaration", bare.text, sorted);
       notOk("and nothing to report as declared", bare.declared);
+      check("and no request was sent for it", stub.seen.length, 1);
 
       // The undo entry names the flag, so the two sorts are distinguishable.
-      const txR = linkedTransaction(before, linkedEdit(before, sorted, 2, plan, "reserve"));
-      const txA = linkedTransaction(before, linkedEdit(before, sorted, 2, plan, "append"));
+      const txR = linkedTransaction(before, edit);
+      const txA = linkedTransaction(before, { ...edit, flag: "append" });
       check("the reserve sort's undo entry names its flag", txR.userEvent, "linked.sort.reserve");
       check("the append sort's undo entry names its flag", txA.userEvent, "linked.sort.append");
       notOk("a sort is not grouped into the typing before it", txR.annotations == null);
+      stub.restore();
     }
 
     // ------------------------------------------------ the request the engine is sent

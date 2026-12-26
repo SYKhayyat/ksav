@@ -44,7 +44,6 @@ import type {
   LinkedUnit,
 } from "./api";
 import { voidAction } from "./asyncaction";
-import { declarationsIn } from "./channels";
 import { getDoc, library } from "./docs";
 import { minimalChange } from "./diff";
 import { checkField, el, fieldRow, numberField, textField } from "./dom";
@@ -52,7 +51,6 @@ import { openModal } from "./formmodal";
 import { t, tf } from "./i18n";
 import * as runtime from "./runtime";
 import { closeMenus, setStatus } from "./runtime";
-import { docTextOf } from "./spans";
 import { settings, saveSettings } from "./settings";
 
 // ---------------------------------------------------------------- the flag
@@ -209,54 +207,6 @@ export async function notePlan(
 
 // ---------------------------------------------------------------- the transform
 
-/**
- * The channel declaration the document already stands under, if any.
- *
- * Only a declaration that has a line to itself is the document's own; one inside
- * a sentence is somebody's prose and is left exactly where it is.
- */
-function declaredLines(text: string, channel: string): { from: number; to: number }[] {
-  const out: { from: number; to: number }[] = [];
-  for (const d of declarationsIn(text, "ערוץ")) {
-    if (d.name !== channel) continue;
-    const from = text.lastIndexOf("\n", d.from - 1) + 1;
-    const nl = text.indexOf("\n", d.to);
-    const to = nl < 0 ? text.length : nl;
-    if (text.slice(from, d.from).trim() !== "" || text.slice(d.to, to).trim() !== "") continue;
-    out.push({ from, to });
-  }
-  return out;
-}
-
-/**
- * Write the plan's declaration into the document, replacing the one it replaces.
- *
- * Returns the text untouched when the declaration is already the document's. The
- * line goes at the top when there was none — a channel is declared once, above
- * the text it names. When the document already stood under the other flag, that
- * line is rewritten rather than a second one added: two declarations of one
- * channel is not something a writer asked for.
- */
-export function withDeclaration(
-  text: string,
-  channel: string,
-  declaration: string | null,
-): { text: string; declared: boolean } {
-  if (!declaration || !channel) return { text, declared: false };
-  const lines = declaredLines(text, channel);
-  if (!lines.length) return { text: `${declaration}\n${text}`, declared: true };
-  let out = text;
-  let changed = false;
-  for (let i = lines.length - 1; i >= 0; i--) {
-    const l = lines[i];
-    const keep = i === 0 ? declaration : "";
-    if (out.slice(l.from, l.to) === keep) continue;
-    out = out.slice(0, l.from) + keep + out.slice(l.to);
-    changed = true;
-  }
-  return { text: out, declared: changed };
-}
-
 /** The undoable step a sort applies to the source. */
 export interface LinkedEdit {
   text: string;
@@ -273,21 +223,29 @@ export interface LinkedEdit {
  *
  * The base text's own notes are not touched here or anywhere: `reserve` gives the
  * commentary a channel of its own and `append` collects it at the end, so no
- * base note is ever renumbered to make room for a commentary note.
+ * base note is ever renumbered to make room for a commentary note. The
+ * declaration line is written by the engine (`write-declaration`), which reads
+ * the document's existing declaration off its own call tree rather than a
+ * second reader in the view.
  */
-export function linkedEdit(
+export async function linkedEdit(
   before: string,
   sorted: string,
   moved: number,
   plan: PlannedNotes | null,
   flag: Interweave,
-): LinkedEdit {
+): Promise<LinkedEdit | null> {
   // A commentary with no notes of its own needs no channel declared for them.
   const needed = plan && plan.commentary.length > 0 ? plan : null;
-  const { text, declared } = needed
-    ? withDeclaration(sorted, needed.channel, needed.declarations[0] ?? null)
-    : { text: sorted, declared: false };
-  return { text: text || before, moved, flag, declared };
+  if (!needed) return { text: sorted || before, moved, flag, declared: false };
+  const answer = await ask({
+    op: "write-declaration",
+    text: sorted,
+    channel: needed.channel,
+    declaration: needed.declarations[0] ?? null,
+  });
+  if (!answer || typeof answer.text !== "string") return null;
+  return { text: answer.text || before, moved, flag, declared: answer.declared === true };
 }
 
 /**
@@ -316,7 +274,7 @@ export function linkedTransaction(before: string, edit: LinkedEdit): Transaction
  * writer nowhere.
  */
 export async function sortDocument(view: EditorView, opts: SortOptions): Promise<boolean> {
-  const before = docTextOf(view.state.doc);
+  const before = view.state.doc.toString();
   const flag = opts.interweave ?? interweaveDefault();
   const sorted = await sortCommentary(before, { ...opts, interweave: flag });
   if (!sorted) return false;
@@ -337,7 +295,8 @@ export async function sortDocument(view: EditorView, opts: SortOptions): Promise
   // is asked of the *sorted* text, and only its declaration is used here; a
   // commentary with no notes of its own needs none.
   const plan = await notePlan(opts.base, text, { ...opts, interweave: flag });
-  const edit = linkedEdit(before, text, sorted.moved, plan, flag);
+  const edit = await linkedEdit(before, text, sorted.moved, plan, flag);
+  if (!edit) return false;
   const spec = linkedTransaction(before, edit);
   if (!spec.changes && !edit.declared) {
     setStatus(t("linkedAlreadySorted"), "");
@@ -540,7 +499,7 @@ export function transferTransaction(before: string, after: string): TransactionS
  * says so rather than pushing an empty step onto the undo stack.
  */
 export async function transferDocument(view: EditorView, opts: TransferOptions): Promise<boolean> {
-  const before = docTextOf(view.state.doc);
+  const before = view.state.doc.toString();
   const copied = await transferHeadings(before, opts);
   if (!copied) return false;
   if (copied.text === before) {
@@ -698,7 +657,7 @@ export function openSortCommentary(preferHeadings = false): void {
             return;
           }
           summary.textContent = t("linkedWorking");
-          const p = await previewSort(docTextOf(runtime.view.state.doc), {
+          const p = await previewSort(runtime.docText(), {
             ...gathered,
             headings: headingsOpts(),
           });

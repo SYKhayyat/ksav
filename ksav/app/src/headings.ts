@@ -30,7 +30,7 @@
 import type { HeadingEditAnswer, HeadingEditOp, HeadingRow } from "./api";
 import { beginEdit } from "./editgate";
 import { commandEdit, headingEdit, remembered, rememberedNow } from "./edits";
-import { framesAt, MAX_LEVEL, scan } from "./spans";
+import { MAX_LEVEL } from "./spans";
 
 export { MAX_LEVEL };
 export type HeadingInfo = HeadingRow;
@@ -86,37 +86,11 @@ export function sectionAt(doc: string, pos: number, all: HeadingRow[] = headings
 }
 
 /**
- * The closing bracket of the innermost group a heading is written inside, or
- * the end of the document when it stands at the top level.
- *
- * A heading written inside a `#תיבה[…]`, a note or a table cell has its
- * section inside that container too: the bracket is the container's, not the
- * section's. The engine's `headingedit` draws the same line, and a surface that
- * folded or narrowed past it would leave the writer editing outside the box.
+ * Where a heading's section ends: the engine's own answer, from the same rows
+ * the operations are decided from.
  */
-function containerEnd(doc: string, h: HeadingRow): number {
-  let end = doc.length;
-  for (const f of framesAt(scan(doc), h.from)) {
-    if (f.open < h.from && f.close >= h.to && f.close < end) end = f.close;
-  }
-  return end;
-}
-
-/**
- * Where a heading's section ends: just before the next heading at the same or a
- * higher level written in this heading's own container, or the closing bracket
- * of the group it is written in, or the end of the document — whichever comes
- * first.
- *
- * A *deeper* heading is part of this section, which is what makes "move the
- * section" carry its subsections with it rather than tearing them off.
- */
-export function sectionEnd(doc: string, h: HeadingRow, all: HeadingRow[] = headings(doc)): number {
-  const container = containerEnd(doc, h);
-  const next = all.find(
-    (o) => o.from > h.from && o.level <= h.level && containerEnd(doc, o) >= container,
-  );
-  return Math.min(next ? next.from : doc.length, container);
+export function sectionEnd(_doc: string, h: HeadingRow, _all: HeadingRow[] = headings(_doc)): number {
+  return h.sectionEnd;
 }
 
 /**

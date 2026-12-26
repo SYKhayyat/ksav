@@ -504,10 +504,6 @@ fn line_start(text: &str, pos: usize) -> usize {
     text[..pos].rfind('\n').map_or(0, |at| at + 1)
 }
 
-fn starts_its_line(text: &str, from: usize) -> bool {
-    text[line_start(text, from)..from].trim().is_empty()
-}
-
 /// `outline`: `{text}` → `{rows: [{level, title, from, section}]}`.
 pub fn outline_request(input: &str) -> Reply {
     let v = match request(input) {
@@ -524,9 +520,9 @@ pub fn outline_request(input: &str) -> Reply {
     let by_from: HashMap<usize, &Heading> = hs.iter().map(|h| (h.from, h)).collect();
     let mut rows = Vec::new();
     for c in &calls {
-        if !starts_its_line(text, c.from) {
-            continue;
-        }
+        // A heading is a heading wherever the writer put it. This used to skip
+        // any call that did not start its line, so `שלום #כותרת1[א]` was listed
+        // by Typst's own contents and missing from the outline pane here (#501).
         if let Some(h) = by_from.get(&c.from) {
             rows.push(json!({
                 "level": h.level,
@@ -3500,6 +3496,19 @@ mod tests {
         );
         assert_eq!(rows[3]["level"], 1);
         assert_eq!(rows[3]["title"], "דיני תפילה");
+    }
+
+    /// A heading written mid-line is still a heading, and Typst's own contents
+    /// lists it (#501).
+    #[test]
+    fn a_heading_written_mid_line_is_in_the_outline() {
+        let text = "שלום #כותרת1[א]\n";
+        let answer = value(outline_request(&json!({"text": text}).to_string()));
+        let rows = answer["rows"].as_array().unwrap();
+        assert_eq!(rows.len(), 1, "the mid-line heading is missing: {answer}");
+        assert_eq!(rows[0]["level"], 1);
+        assert_eq!(rows[0]["title"], "א");
+        assert_eq!(rows[0]["from"], 0);
     }
 
     #[test]

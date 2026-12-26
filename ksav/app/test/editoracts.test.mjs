@@ -92,8 +92,25 @@ export async function run() {
 
   // Every command that changes the document recompiles it; a silent edit would
   // leave the preview showing the previous text.
+  //
+  // The recompile is looked for in the function's own body, not in a character
+  // window after its name: `hiddenBreak`'s call sits half a thousand characters
+  // past its `function` line, and a window wide enough to span that could just
+  // as well match the next function's call (#516).
+  const bodyOf = (name) => {
+    const start = CODE.indexOf(`function ${name}(`);
+    const open = start < 0 ? -1 : CODE.indexOf("{", start);
+    if (open < 0) return null;
+    let depth = 0;
+    for (let i = open; i < CODE.length; i++) {
+      if (CODE[i] === "{") depth++;
+      else if (CODE[i] === "}" && --depth === 0) return CODE.slice(open, i + 1);
+    }
+    return null;
+  };
   for (const cmd of ["applyHiding", "replaceAll", "hiddenBreak"]) {
-    ok(`${cmd} asks for a recompile`, new RegExp(`function ${cmd}\\([\\s\\S]{0,500}scheduleCompile\\(\\)`).test(CODE));
+    const body = bodyOf(cmd);
+    ok(`${cmd} asks for a recompile`, body !== null && body.includes("scheduleCompile()"));
   }
 
   // ---- and it says so when there is nothing to do --------------------------

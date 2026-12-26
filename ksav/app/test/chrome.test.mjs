@@ -196,10 +196,31 @@ check("Escape closes surfaces through the registry, not a hand-written list", ha
 
 // ---------------------------------------------------------------- 5. outside clicks
 
-ok(
-  "a click outside an anchored menu is offered to the registry",
-  /addEventListener\("click"[\s\S]{0,1000}?closeOnOutsideClick\(/.test(MAIN),
-);
+{
+  // `closeOnOutsideClick` has to be called *inside* the click handler, not
+  // merely somewhere after it. The check used to be a character window, which
+  // had to be widened to 1,000 to span the handler's own comment; a window
+  // that wide can just as easily match a later call (#516). So the handler's
+  // own block is read, braces and all.
+  const src = CODE_WITHOUT_COMMENTS;
+  const at = src.indexOf(`window.addEventListener("click"`);
+  let handler = "";
+  if (at >= 0) {
+    const open = src.indexOf("{", at);
+    let depth = 0;
+    for (let i = open; open >= 0 && i < src.length; i++) {
+      if (src[i] === "{") depth++;
+      else if (src[i] === "}" && --depth === 0) {
+        handler = src.slice(open, i + 1);
+        break;
+      }
+    }
+  }
+  ok(
+    "a click outside an anchored menu is offered to the registry",
+    /closeOnOutsideClick\(/.test(handler),
+  );
+}
 
 // ---------------------------------------------------------------- 6. coverage
 

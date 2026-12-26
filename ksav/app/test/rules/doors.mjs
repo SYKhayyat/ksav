@@ -150,34 +150,66 @@ async function through(id, door) {
 /** What each start looks like, with no door pressed: read once per start, when needed. */
 const starts = new Map();
 
-try {
-  for (const id of IDS) {
-    const byKey = await through(id, "key");
-    if (!byKey.look) {
-      record(`${id} · its key runs`, false, byKey.refused ?? "no key");
+/**
+ * One command, all of its doors: its key first, then the menu row, the command
+ * list and the button. Never throws: a door that cannot be pressed is a result.
+ */
+async function command(id) {
+  const byKey = await through(id, "key");
+  if (!byKey.look) {
+    record(`${id} · its key runs`, false, byKey.refused ?? "no key");
+    return;
+  }
+  for (const door of ["menu", "palette", "button"]) {
+    const got = await through(id, door);
+    if (got.none && door === "button") continue;
+    const label = { menu: "its menu row", palette: "the command list", button: "its button" }[door];
+    // A greyed row says the command cannot act here; then its key must not
+    // act either.
+    if (got.disabled) {
+      const from = startOf(id);
+      if (!starts.has(from)) starts.set(from, (await through(from, "nothing")).look);
+      const differ = parting(starts.get(from), byKey.look, ["at the start", "after the key"]);
+      record(`${id} · ${label} is greyed out, and its key does nothing either`, !differ, differ && `${got.disabled}; ${differ}`);
       continue;
     }
-    for (const door of ["menu", "palette", "button"]) {
-      const got = await through(id, door);
-      if (got.none && door === "button") continue;
-      const label = { menu: "its menu row", palette: "the command list", button: "its button" }[door];
-      // A greyed row says the command cannot act here; then its key must not
-      // act either.
-      if (got.disabled) {
-        const from = startOf(id);
-        if (!starts.has(from)) starts.set(from, (await through(id, "nothing")).look);
-        const differ = parting(starts.get(from), byKey.look, ["at the start", "after the key"]);
-        record(`${id} · ${label} is greyed out, and its key does nothing either`, !differ, differ && `${got.disabled}; ${differ}`);
-        continue;
-      }
-      if (!got.look) {
-        record(`${id} · ${label} can be pressed`, false, got.refused ?? `${MENU[id]} menu has no row for it`);
-        continue;
-      }
-      const differ = parting(byKey.look, got.look);
-      record(`${id} · ${label} does what its key does`, !differ, differ);
+    if (!got.look) {
+      record(`${id} · ${label} can be pressed`, false, got.refused ?? `${MENU[id]} menu has no row for it`);
+      continue;
     }
+    const differ = parting(byKey.look, got.look);
+    record(`${id} · ${label} does what its key does`, !differ, differ);
   }
+}
+
+/**
+ * How many commands are walked at once.
+ *
+ * Each window here is one command, one door, two fixed waits and a read — and
+ * every one of them was walked one after another: 128 commands × 4 doors was
+ * half an hour of mostly waiting, the single longest check in CI. Two commands
+ * share nothing but the browser process (each door opens its own context, with
+ * its own storage, from the command's own start), so a few of them can wait at
+ * the same time. `KSAV_DOORS_WINDOWS=1` walks them one at a time again.
+ */
+const AT_ONCE = Number(process.env.KSAV_DOORS_WINDOWS ?? 4) || 1;
+
+/** Run `run` over `items`, `at` of them in flight at a time. */
+async function walk(items, at, run) {
+  const queue = [...items];
+  const worker = async () => {
+    for (;;) {
+      const item = queue.shift();
+      if (item === undefined) return;
+      await run(item);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(at, queue.length) }, worker));
+}
+
+try {
+  console.log(`doors: walking ${IDS.length} commands, ${AT_ONCE} at a time`);
+  await walk(IDS, AT_ONCE, command);
 } catch (e) {
   record("the walk finished", false, String(e?.message ?? e).split("\n")[0]);
 } finally {

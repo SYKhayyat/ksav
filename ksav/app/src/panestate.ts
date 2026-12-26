@@ -19,7 +19,7 @@ import * as tabs from "./tabs";
 import * as runtime from "./runtime";
 import { updateContextBar } from "./contextbar";
 import { t } from "./i18n";
-import { narrowAnchor, narrowAnswered, narrowedTo, lineWindowOf, type Span } from "./narrowing";
+import { insideSpan, narrowAnchor, narrowAnswered, narrowedTo, lineWindowOf, type Span } from "./narrowing";
 import { onEditAnswer } from "./edits";
 import { narrowPreview, hasPageLines } from "./preview";
 import { settings, saveSettings } from "./settings";
@@ -231,13 +231,27 @@ export const paneViewsAll = (): EditorView[] => [...paneViews.values()];
  * answer is not a transaction. So every box narrowed to a note or a list is
  * told the answer is in, and reads its span again. A test's stand-in view has
  * no state field and no span to re-read.
+ *
+ * **And the caret goes into the span.** A box opened before the answer landed
+ * could not be given its caret when it was narrowed, because the pending span
+ * has nothing to stand in: `narrowToScope` left it where it was, at the start
+ * of the document, outside every note. The box that follows that caret
+ * (`under: "caret"`, #484) then asked about a caret in no note and showed
+ * none, refusing every edit — a level-3 note box that could not take a note.
+ * Now that the pieces are known the caret is put in the first of them, the
+ * same placement `narrowToScope` makes when the answer is already there, and
+ * the boxes that follow this one hear it through the ordinary caret link.
  */
 onEditAnswer(() => {
   for (const v of paneViews.values()) {
-    const state = v.state as { field?: (f: unknown, b?: boolean) => unknown } | undefined;
-    if (!state || typeof state.field !== "function") continue;
+    const state = v.state as EditorState | undefined;
+    if (!state || typeof (state as { field?: unknown }).field !== "function") continue;
     const at = state.field(narrowAnchor, false);
-    if (typeof at === "object" && at !== null) v.dispatch({ effects: narrowAnswered.of(null) });
+    if (typeof at !== "object" || at === null) continue;
+    const span = narrowedTo(state);
+    const head = state.selection?.main.head ?? 0;
+    const inside = span && !span.gone && !span.empty ? insideSpan(span, head) : head;
+    v.dispatch({ effects: narrowAnswered.of(null), ...(inside !== head ? { selection: { anchor: inside } } : {}) });
   }
 });
 /** Give a pane its editor. */

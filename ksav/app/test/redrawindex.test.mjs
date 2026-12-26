@@ -385,6 +385,45 @@ export async function run() {
       ok("the index landing does not make the same list pending again", listed === again && again.pending !== true && again.pieces.length === 1, again);
     }
 
+    // ------------------- a list box opened pending gets its caret put inside it
+    {
+      // A box narrowed to a list while the engine's answer is still out could
+      // not be given its caret (there were no pieces yet), so it stood at the
+      // top of the document, outside every note. The box that follows that
+      // caret (`under: "caret"`, #484) then showed nothing and refused every
+      // edit. The answer landing places the caret in the list's first note.
+      const doc = "פתיחה #הערה[ראשונה] אמצע #הערה[שנייה] סוף.";
+      install("טקסט שאיננו המסמך", []);
+      const body = panes.leaf({ scope: { part: "body" }, mode: "writer" });
+      const box = panes.leaf({ scope: { part: "notes" }, mode: "writer" });
+      panestate.forgetPaneViews();
+      panestate.setPaneTree(panes.splitOf("row", body, box, 0.5));
+      let state = EditorState.create({ doc, extensions: [narrowing.narrowing] }).update({
+        effects: narrowing.setNarrow.of({ notes: { part: "notes" } }),
+      }).state;
+      const view = {
+        get state() {
+          return state;
+        },
+        dispatch(spec) {
+          state = state.update(spec).state;
+        },
+      };
+      panestate.registerPaneView(box.id, view);
+      check("a list box opened while the list is pending stands at the top of the document", state.selection.main.head, 0);
+      install(doc, [inline(doc, "#הערה[", "ראשונה"), inline(doc, "#הערה[", "שנייה")]);
+      narrowing.notesSpan(doc, { part: "notes" });
+      for (let i = 0; i < 20; i += 1) await Promise.resolve();
+      const span = state.field(narrowing.hiding).span;
+      const first = span?.pieces?.[0];
+      check("the answer landing puts the caret in the first note the list shows", state.selection.main.head, first?.from);
+      ok(
+        "…so typing in the box lands in that note's body",
+        first && doc.slice(state.selection.main.head, first.to) === "ראשונה",
+        first,
+      );
+    }
+
     // ----------------------------------------------- what the wiring is made of
     {
       const main = srcOf("main.ts");

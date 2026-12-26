@@ -96,12 +96,46 @@ export function updateContextBar() {
     const doc = docTextOf(runtime.view.state.doc);
     headings(doc);
     canAddContents(doc);
+    dropStaleContextBar(doc, runtime.view.state?.selection?.main?.head ?? 0);
   }
   if (contextTimer !== undefined) return;
   contextTimer = window.setTimeout(() => {
     contextTimer = undefined;
     drawContextBar();
   }, CONTEXT_QUIET_MS);
+}
+
+/**
+ * Drop a strip that belongs to another place.
+ *
+ * The strip is drawn from the engine's answer for one caret. While the answer
+ * for the caret the writer has just moved to is still out, `drawContextBar`
+ * keeps what is on screen — the right thing inside one structure, whose
+ * buttons are the same set whichever of its rows the caret is in. Between two
+ * structures it is the wrong thing: an empty line between two headings kept
+ * offering the heading actions until the round trip finished (#345), and on a
+ * loaded machine that is a long time to read a strip that does not describe
+ * where the writer is. The local scan already knows the answer this needs, so
+ * an action strip for a structure the caret has left goes at once; the quiet
+ * beat draws the new one.
+ *
+ * `data-caret` and `data-pending` are what the fence reads to tell a strip drawn
+ * for the caret it moved to from one that is still on its way
+ * (`test/rules/firstminute.mjs`).
+ */
+function dropStaleContextBar(doc: string, pos: number): void {
+  if (typeof document === "undefined" || typeof document.getElementById !== "function") return;
+  const bar = document.getElementById("context-bar");
+  if (!bar) return;
+  const shown = bar.dataset.structure;
+  if (!shown) return;
+  if (shown === (structure.structureNow(doc, pos) ?? "prose")) return;
+  closePanel("context-bar");
+  bar.replaceChildren();
+  delete bar.dataset.signature;
+  delete bar.dataset.structure;
+  bar.dataset.caret = String(pos);
+  bar.dataset.pending = "1";
 }
 
 /** The drawing itself: one pass, when the caller is ready for the engine's answers. */
@@ -117,6 +151,10 @@ function drawContextBar() {
   if (!sel) return;
   const doc = docTextOf(runtime.view.state.doc);
   const pos = sel.head;
+  // Which caret this draw is for, and that its answer is still out: the strip
+  // records both so a fence can wait for the app's own settle (#345).
+  bar.dataset.caret = String(pos);
+  bar.dataset.pending = "1";
   // A hydra owns the keyboard, so it must not outlive the thing it operates on.
   // Clicking into ordinary prose and then typing would otherwise have every
   // letter swallowed by a panel the writer had stopped thinking about — the
@@ -190,6 +228,8 @@ function drawContextBar() {
     // was typing a paragraph — so the strip is kept and the default is quiet.
     // See `Settings.proseStrip`.
     const sel = runtime.view.state.selection.main;
+    bar.dataset.structure = "prose";
+    delete bar.dataset.pending;
     if (settings.proseStrip && canMakeListHere(doc, sel.from, sel.to)) {
       const signature = `prose|${getLang()}`;
       if (bar.dataset.signature !== signature || !bar.childElementCount) {
@@ -215,6 +255,7 @@ function drawContextBar() {
     closePanel("context-bar");
     bar.replaceChildren();
     delete bar.dataset.signature;
+    delete bar.dataset.structure;
     return;
   }
   const at = structure.whereAmI(doc, near);
@@ -226,8 +267,12 @@ function drawContextBar() {
     closePanel("context-bar");
     bar.replaceChildren();
     delete bar.dataset.signature;
+    delete bar.dataset.structure;
+    delete bar.dataset.pending;
     return;
   }
+  bar.dataset.structure = at.structure;
+  delete bar.dataset.pending;
 
   // Rebuild only when the ribbon would come out different.
   //

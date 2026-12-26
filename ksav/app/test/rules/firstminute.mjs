@@ -263,21 +263,27 @@ try {
    * What the strip offers is asked of the engine (`structure at`/`near`), so the
    * strip the writer ends up with arrives a round trip after the caret does. A
    * fixed wait read whatever was on screen in between — on a loaded runner that
-   * was the strip belonging to the caret's *previous* place (2026-12-25). Two
-   * equal readings in a row is a settle, as it is for the fade below; the loop
-   * is bounded, so a strip that never settles says so and is judged as it is.
+   * was the strip belonging to the caret's *previous* place (2026-12-25).
+   *
+   * Two equal readings in a row are not a settle either: the stale strip is
+   * stable, so it reads the same twice before the answer lands, and how long
+   * that takes is the machine's business. The strip records which caret it was
+   * drawn for and whether an answer for it is still out (`contextbar.ts`), so
+   * this waits for the app's own settle — a condition, not a stopwatch — and
+   * only a strip that never settles is reported, with the text it was stuck on.
    */
-  const barSettled = async (id, limit = 12) => {
-    const read = () =>
-      page.evaluate((id) => (document.getElementById("context-bar")?.innerText ?? "").replace(/\s+/g, " ").trim(), id);
-    let last = await read();
-    for (let i = 0; i < limit; i++) {
-      await page.waitForTimeout(100);
-      const now = await read();
-      if (now === last) return now;
-      last = now;
-    }
-    return `${last} (did not settle)`;
+  const barSettled = async (at) => {
+    const settled = await until(
+      page,
+      (want) => {
+        const bar = document.getElementById("context-bar");
+        return !!bar && bar.dataset.caret === want && bar.dataset.pending !== "1";
+      },
+      String(at),
+      Math.round(20_000 * load),
+    );
+    const text = await page.evaluate(() => (document.getElementById("context-bar")?.innerText ?? "").replace(/\s+/g, " ").trim());
+    return settled ? text : `${text} (did not settle)`;
   };
   // where the text stood before the caret went anywhere
   const walk = [
@@ -296,7 +302,7 @@ try {
     void seen;
     await page.waitForTimeout(350);
     const top = await page.evaluate((id) => Math.round(document.querySelector(`[data-pane="${id}"] .cm-content`).getBoundingClientRect().top), body.id);
-    walk.push({ where, top, bar: await barSettled(body.id) });
+    walk.push({ where, top, bar: await barSettled(at) });
   }
   const tops = [...new Set(walk.map((w) => w.top))];
   record("the text does not move as the caret moves (#345)", tops.length === 1, walk.map((w) => `${w.where}@${w.top}`).join(" "));

@@ -168,8 +168,16 @@ async function command(id) {
     // act either.
     if (got.disabled) {
       const from = startOf(id);
-      if (!starts.has(from)) starts.set(from, (await through(from, "nothing")).look);
-      const differ = parting(starts.get(from), byKey.look, ["at the start", "after the key"]);
+      // `through` takes a command id (to pick its start and to report), not the
+      // start pair itself: passing the pair threw inside it, left the start
+      // unread and made `parting(undefined, …)` kill the whole walk.
+      if (!starts.has(from)) starts.set(from, (await through(id, "nothing")).look);
+      const start = starts.get(from);
+      if (!start) {
+        record(`${id} · ${label} is greyed out, and its start can be read`, false, `${got.disabled}; the start window gave no look`);
+        continue;
+      }
+      const differ = parting(start, byKey.look, ["at the start", "after the key"]);
       record(`${id} · ${label} is greyed out, and its key does nothing either`, !differ, differ && `${got.disabled}; ${differ}`);
       continue;
     }
@@ -209,7 +217,16 @@ async function walk(items, at, run) {
 
 try {
   console.log(`doors: walking ${IDS.length} commands, ${AT_ONCE} at a time`);
-  await walk(IDS, AT_ONCE, command);
+  // One command that throws is its own red, not the end of the walk: with
+  // several windows in flight, an escaping throw closed the browser under the
+  // others and their checks failed for a reason that was not theirs.
+  await walk(IDS, AT_ONCE, async (id) => {
+    try {
+      await command(id);
+    } catch (e) {
+      record(`${id} · the command was walked`, false, String(e?.message ?? e).split("\n")[0]);
+    }
+  });
 } catch (e) {
   record("the walk finished", false, String(e?.message ?? e).split("\n")[0]);
 } finally {

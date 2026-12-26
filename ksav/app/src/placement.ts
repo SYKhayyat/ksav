@@ -317,6 +317,10 @@ export const ACTION_PLACE: Readonly<Record<string, Place>> = {
   moveOutOfBracket: { menu: "edit", group: "brackets" },
   moveOutOfBracketToNextLine: { menu: "edit", group: "brackets" },
   moveOutOfAllBrackets: { menu: "edit", group: "brackets" },
+  // #499: the two tag selections shipped in `DEFAULT_KEYS` beside the bracket
+  // edits, so they belong to the same group.
+  selectTagWhole: { menu: "edit", group: "brackets" },
+  selectTagBody: { menu: "edit", group: "brackets" },
   // Insert
   insertImage: { menu: "insert", group: "objects" },
   insertFormula: { menu: "insert", group: "objects" },

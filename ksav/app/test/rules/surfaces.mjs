@@ -96,6 +96,10 @@ const NO_KEY = {
   deferAll: "a bulk note action in the notes chooser; the per-note defer has its own chord",
   deferRecallAll: "a bulk note action in the notes chooser; the per-note defer has its own chord",
   deferSort: "a bulk note action in the notes chooser; the per-note defer has its own chord",
+  // #64/#68: two dialogs over the linked commentary, opened from the menu and
+  // the palette like the other dialog openers below.
+  linkedSort: "a dialog opener for ordering a commentary by its base text, reached from the menu and palette",
+  linkedHeadings: "a dialog opener for copying the base text's headings into the commentary, reached from the menu and palette",
   notesChooser: "a dialog opener, reached from the menu and palette",
   insertImage: "a dialog opener, reached from the menu and palette",
   insertFormula: "a dialog opener, reached from the menu and palette",

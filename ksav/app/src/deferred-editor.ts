@@ -8,7 +8,7 @@ import { type Diagnostic } from "@codemirror/lint";
 // body was never written prints a red `?`; a body no marker points at prints
 // nothing at all, which is worse).
 
-import { docTextOf } from "./spans";
+import { docTextOf, nodesNamed, scan as scanSpans } from "./spans";
 import { settings } from "./settings";
 
 /**
@@ -28,6 +28,7 @@ import { isolateHistory } from "@codemirror/commands";
 import {
   deferredNear,
   jump,
+  NOTE_COMMANDS,
   problems,
   scan,
   sortBodies,
@@ -142,6 +143,13 @@ export function deferHere(view: EditorView, lang: "he" | "en" = "he"): boolean {
 export function recallHere(view: EditorView): boolean {
   const text = docTextOf(view.state.doc);
   const pos = view.state.selection.main.head;
+  // Nothing deferred under the caret: decline in the same frame, so the key
+  // falls through instead of swallowing the keystroke for an answer that can
+  // only be "nothing".
+  if (!deferredNear(text, pos)) {
+    setStatus(t("deferCannotRecall"), "warn");
+    return false;
+  }
   const end = beginEdit();
   voidAction("general", async () => {
     try {
@@ -164,6 +172,10 @@ export function recallHere(view: EditorView): boolean {
 /** Send every inline note in the document to the end. */
 export function deferAll(view: EditorView): boolean {
   const text = docTextOf(view.state.doc);
+  if (!nodesNamed(scanSpans(text), NOTE_COMMANDS).some((n) => n.bodies.length)) {
+    setStatus(t("deferNothingToMove"), "");
+    return false;
+  }
   const end = beginEdit();
   voidAction("general", async () => {
     try {
@@ -186,6 +198,11 @@ export function deferAll(view: EditorView): boolean {
 /** Bring every deferred note back into its sentence. */
 export function inlineAll(view: EditorView): boolean {
   const text = docTextOf(view.state.doc);
+  const s = scan(text);
+  if (!s.refs.some((r) => s.defs.some((d) => d.name === r.name))) {
+    setStatus(t("deferNothingToRecall"), "");
+    return false;
+  }
   const end = beginEdit();
   voidAction("general", async () => {
     try {

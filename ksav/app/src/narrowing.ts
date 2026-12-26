@@ -51,7 +51,7 @@ import { headings, sectionAt, sectionEnd, type HeadingInfo } from "./headings";
 import type { LineWindow } from "./preview";
 import { docTextOf } from "./spans";
 import * as runtime from "./runtime";
-import { remembered } from "./edits";
+import { remembered, shelfState } from "./edits";
 import { indexGeneration } from "./notes";
 import { sameScope, type Scope } from "./views";
 import { t } from "./i18n";
@@ -173,7 +173,7 @@ export function sameNarrow(a: NarrowTo | null, b: NarrowTo | null): boolean {
 function askNarrowing(doc: string, op: "notes" | "note", args: Record<string, unknown>): Promise<Span> {
   const backend = runtime.backend;
   if (!backend || typeof backend.narrowing !== "function") return Promise.resolve(emptyNotesSpan(false));
-  return backend.narrowing(doc, op, args).then((answer) => spanFromWire(answer.span as Record<string, unknown>));
+  return backend.narrowing(doc, op, args).then((answer) => spanFromWire(answer.span));
 }
 
 /** The conservative answer while the engine's answer is on its way. */
@@ -209,7 +209,7 @@ function spanFromWire(raw: Record<string, unknown> | undefined): Span {
     to: Number(out.to ?? 0),
     anchor: Number(out.anchor ?? 0),
     title: String(out.title ?? ""),
-    ...(out.kind === "note" || out.kind === "notes" ? { kind: out.kind as "note" | "notes" } : {}),
+    ...(out.kind === "note" || out.kind === "notes" ? { kind: out.kind } : {}),
     ...(pieces ? { pieces } : {}),
     ...(out.gone === true ? { gone: true as const } : {}),
     ...(out.empty === true ? { empty: true as const } : {}),
@@ -227,12 +227,22 @@ function spanFromWire(raw: Record<string, unknown> | undefined): Span {
  * that reads the same version again costs nothing.
  */
 export function notesSpan(doc: string, scope: Scope, caret: number | null = null): Span {
-  const key = "narrowing:notes:" + JSON.stringify(scope) + ":" + (caret ?? "-") + ":" + indexGeneration();
+  // A list of every note does not depend on where the caret is; only an
+  // `under: "caret"` list is anchored on it (the key `listKey` made before
+  // the answer moved to the engine). Keeping the caret out of the key means a
+  // caret move in an ordinary list is the same question, not a new one.
+  const key =
+    "narrowing:notes:" +
+    JSON.stringify(scope) +
+    (scope.under === "caret" ? ":" + (caret ?? "-") : "") +
+    ":" +
+    indexGeneration();
+  const hit = shelfState(key, doc) === "hit";
   const answer = remembered<Span>(key, doc, () =>
     askNarrowing(doc, "notes", { scope, ...(caret === null ? {} : { caret }) }),
   );
   if (answer) {
-    WHOLE_LISTS += 1;
+    if (!hit) WHOLE_LISTS += 1;
     return answer;
   }
   return emptyNotesSpan(true, scope.under === "caret" && caret === null);

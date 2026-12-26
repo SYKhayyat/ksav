@@ -1,43 +1,56 @@
 // What sending every inline note to the foot of the file costs on a large
 // sefer.
 //
-// `deferAllInlineNotes` rewrites a finished sefer from inline notes to deferred
-// bodies in one pass. It walked every note's existing bodies for each incoming
-// body (`neighbours`, which asked each body for its marker by scanning every
-// marker), and rebuilt the whole text for each note. On the sefer fixture that
-// is cubic-plus-quadratic in the note count: 480 notes took 2.3 s and 4,860
-// did not finish in two minutes.
-//
-// The filing model is indexed once per scan and the text inserted into pieces
-// once, so the sweep is proportional to the document. Held against a scan of
-// the same text, and end-to-end by deferring and recalling the fixture.
+// The sweep itself is the engine's `noteflow defer-all` now (#444): one request
+// carries the document and one answer carries the rewritten text and the count.
+// The TypeScript implementation this file used to time is deleted, so what is
+// left for the view to answer is that the sweep is one ask and not a request
+// per note — the engine's own bulk pass is tested in Rust and through
+// `test/rules/editrules.mjs`.
 
 import { check, ok } from "./harness.mjs";
-import { quickest, withinScans } from "./costs.mjs";
-import { deferAllInlineNotes, inlineAllDeferredNotes } from "../.tmp-test/deferred.mjs";
-import { scanFromScratch } from "../.tmp-test/spans.mjs";
-import { sefer } from "../tools/seferfixture.mjs";
+import { settledEdits, stubEdits } from "./fakeedits.mjs";
+import { noteFlow } from "../.tmp-test/edits.mjs";
 
-export function run() {
-  // ------------------------------------------------ round trip on many notes
+export async function run() {
   {
-    const text = sefer(60);
-    const away = deferAllInlineNotes(text);
-    check("every note was moved", away.moved, 360);
-    const back = inlineAllDeferredNotes(away.text);
-    check("and every note came back", back.moved, 360);
-    check("the document is what it was", back.text.trim(), text.trim());
+    const text = "א#הערה[ראשונה] ב#הערה[שנייה] ג#הערה[שלישית] ד.\n";
+    const away = text.replace(/.#הערה\[([^\]]*)\]/gu, "#הערה_בשם(\"$1\")");
+    let asked = 0;
+    const stub = stubEdits({
+      noteFlow: (doc, op, args) => {
+        asked += 1;
+        check("the whole sweep is one request", op, "defer-all");
+        return { edit: { text: away, moved: 3 } };
+      },
+    });
+    try {
+      const answer = await noteFlow(text, "defer-all", { grouped: false });
+      await settledEdits();
+      check("one ask for every note", asked, 1);
+      check("the answer carries the count the view reports", answer.edit?.moved, 3);
+      ok("and the rewritten text", typeof answer.edit?.text === "string" && answer.edit.text.includes("#הערה_בשם("));
+    } finally {
+      stub.restore();
+    }
   }
-
-  // ----------------------------------------------------------- the cost
   {
-    const text = sefer(80);
-    const oneScan = quickest(() => scanFromScratch(text));
-    let moved = 0;
-    const cost = quickest(() => {
-      moved = deferAllInlineNotes(text).moved;
-    }, 3);
-    ok("the fixture has notes to defer", moved === 480);
-    withinScans("sweeping every note to the foot costs tens of scans, not hundreds", cost, oneScan, 40);
+    // Nothing inline: the engine answers no edit, and the view must not send a
+    // second ask to find out.
+    let asked = 0;
+    const stub = stubEdits({
+      noteFlow: () => {
+        asked += 1;
+        return { edit: null };
+      },
+    });
+    try {
+      const answer = await noteFlow("סתם טקסט בלי הערות.\n", "defer-all", {});
+      await settledEdits();
+      check("an empty sweep is one ask", asked, 1);
+      check("and no edit", answer.edit, null);
+    } finally {
+      stub.restore();
+    }
   }
 }

@@ -9,12 +9,8 @@ import {
   deleteNote,
 } from "../.tmp-test/notes.mjs";
 import { deferred as deferredRow, inline as noteRow, install } from "./noterows.mjs";
-import {
-  deferAllInlineNotes,
-  problems,
-  resolveDeferred,
-  scan,
-} from "../.tmp-test/deferred.mjs";
+import { problems, resolveDeferred, scan } from "../.tmp-test/deferred.mjs";
+import { deferAllNow as deferAllInlineNotes, stubNoteFlow } from "./fakenoteflow.mjs";
 import { unrendered } from "../.tmp-test/apparatus.mjs";
 import { dirOf } from "../tools/paths.mjs";
 
@@ -102,11 +98,13 @@ const warnings = (doc) => unrendered(doc).map((p) => `${p.command}/${p.fix}/${p.
 const at = (rows, i) => rows[i] ?? {};
 
 export async function run() {
+  const flow = stubNoteFlow();
+  try {
 
 // -------------------------------------------------- 1. the equivalence oracle
 
 for (const [label, inline] of Object.entries(CORPUS)) {
-  const { text: deferred, moved } = deferAllInlineNotes(inline);
+  const { text: deferred, moved } = await deferAllInlineNotes(inline);
   ok(`${label}: the bulk defer moved something`, moved > 0);
   ok(`${label}: and produced a different document`, deferred !== inline);
 
@@ -250,7 +248,7 @@ for (const [label, inline] of Object.entries(CORPUS)) {
 // used to write two Hebrew commands into an English document, and recalling it
 // brought back `#הערה`.
 {
-  const { text } = deferAllInlineNotes(`Opening#fnote[see there] and#endnote[or here] the end.`);
+  const { text } = await deferAllInlineNotes(`Opening#fnote[see there] and#endnote[or here] the end.`);
   ok("an English document gets English markers", text.includes("#note_named("));
   ok("and English bodies", text.includes("#note_body("));
   ok("and its named argument in English", text.includes("kind: endnote"));
@@ -260,7 +258,7 @@ for (const [label, inline] of Object.entries(CORPUS)) {
   // with no kind is `fnote` and `kind: endnote` stays `endnote`.
 }
 {
-  const { text } = deferAllInlineNotes(`פתיחה#הערה[עיין שם] סוף.`);
+  const { text } = await deferAllInlineNotes(`פתיחה#הערה[עיין שם] סוף.`);
   ok("a Hebrew document keeps Hebrew markers", text.includes("#הערה_בשם("));
   ok("and Hebrew bodies", text.includes("#גוף_הערה("));
 }
@@ -292,4 +290,7 @@ for (const [label, inline] of Object.entries(CORPUS)) {
   check("only note-commands.ts spells the deferred commands out", offenders, []);
 }
 
+  } finally {
+    flow.restore();
+  }
 }

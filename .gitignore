@@ -14,6 +14,9 @@ build/
 dist/
 .vite/
 coverage/
+# `test/mutants.mjs` moves the standing bundle here while a mutant's own build
+# replaces it, and moves it back when the mutant is done.
+.mutant-dist-keep/
 
 # Build + generated output
 /ksav/out/

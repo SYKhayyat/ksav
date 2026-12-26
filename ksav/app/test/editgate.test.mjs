@@ -46,6 +46,8 @@ export async function run() {
     const savedView = runtime.view;
     globalThis.window = {
       addEventListener: (type, fn) => listeners.set(type, [...(listeners.get(type) ?? []), fn]),
+      setTimeout: globalThis.setTimeout.bind(globalThis),
+      clearTimeout: globalThis.clearTimeout.bind(globalThis),
     };
     globalThis.KeyboardEvent = class {
       constructor(type, init = {}) {
@@ -57,8 +59,17 @@ export async function run() {
     };
     globalThis.Element = class {};
     const fire = (type, ev = {}) => {
-      for (const fn of listeners.get(type) ?? [])
-        fn({ target: null, preventDefault() {}, stopImmediatePropagation() {}, ...ev });
+      const event = {
+        target: null,
+        defaultPrevented: false,
+        preventDefault() {
+          this.defaultPrevented = true;
+        },
+        stopImmediatePropagation() {},
+        ...ev,
+      };
+      for (const fn of listeners.get(type) ?? []) fn(event);
+      return event;
     };
     try {
       return await body({ runtime, fire });
@@ -144,6 +155,51 @@ export async function run() {
     end();
     check("a replayed plain key reaches the editor's input handlers", seen, ["x"]);
     check("and the handler's own insertion is the only one", view.text(), "x");
+  });
+
+  // A command that asks the engine through `asks` (fold, hide, make-list,
+  // contents, the entity actions) used to leave the gate open, so a letter
+  // typed at once landed in the document and the answer was then dropped as
+  // being about an older text. The key must wait for the answer.
+  await withGateWindow(async ({ runtime, fire }) => {
+    const { addContentsHere } = await import("../.tmp-test/editoracts.mjs");
+    const view = fakeView("שלום", 4);
+    runtime.setView(view);
+    const was = runtime.backend;
+    let resolveAnswer;
+    runtime.setBackend({
+      ...(was ?? {}),
+      commandEdit: () => new Promise((resolve) => (resolveAnswer = resolve)),
+    });
+    try {
+      addContentsHere();
+      const key = fire("keydown", {
+        key: "X",
+        code: "KeyX",
+        keyCode: 88,
+        shiftKey: false,
+        ctrlKey: false,
+        altKey: false,
+        metaKey: false,
+      });
+      // A key the gate did not hold reaches the editor natively.
+      if (!key.defaultPrevented) {
+        const sel = view.state.selection.main;
+        view.dispatch({
+          changes: { from: sel.from, to: sel.to, insert: "X" },
+          selection: { anchor: sel.from + 1 },
+          userEvent: "input.type",
+        });
+      }
+      const next = "#תוכן_עניינים[]\nשלום";
+      resolveAnswer({ edit: { text: next, caret: 0 } });
+      for (let i = 0; i < 8; i++) await Promise.resolve();
+      const text = view.text();
+      ok("a letter typed while the contents call is out waits for the answer", text.includes("#תוכן_עניינים[]"));
+      ok("and is inserted after the answer lands", text.includes("X"));
+    } finally {
+      runtime.setBackend(was);
+    }
   });
 
   // A key held while an edit is in flight is replayed as a synthetic keydown.

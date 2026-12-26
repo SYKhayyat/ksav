@@ -40,4 +40,32 @@ export function run() {
     ok("the fixture has notes to defer", moved === 480);
     withinScans("sweeping every note to the foot costs tens of scans, not hundreds", cost, oneScan, 40);
   }
+
+  // ---------------------------------- and it stays that way as the sefer grows
+  //
+  // Two more quadratic walks survived inside the sweep: the outermost-only
+  // filter compared every note with every other, and the filing asked every
+  // body where its marker stood for every incoming body. At 480 notes neither
+  // showed; at 2,880 the sweep took 36 scans and bringing them back 168, and
+  // both grew with the square of the note count.
+  {
+    const text = sefer(480);
+    const oneScan = quickest(() => scanFromScratch(text), 3);
+    let moved = 0;
+    let away = "";
+    const cost = quickest(() => {
+      const result = deferAllInlineNotes(text);
+      moved = result.moved;
+      away = result.text;
+    }, 3);
+    check("the larger fixture has notes to defer", moved, 2880);
+    withinScans("sweeping 2,880 notes costs a handful of scans, not dozens", cost, oneScan, 20);
+
+    let back = 0;
+    const home = quickest(() => {
+      back = inlineAllDeferredNotes(away).moved;
+    }, 3);
+    check("and they all come back", back, 2880);
+    withinScans("bringing 2,880 notes back costs a handful of scans too", home, oneScan, 20);
+  }
 }

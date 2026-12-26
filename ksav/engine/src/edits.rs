@@ -2223,7 +2223,8 @@ pub fn tableedit_request(input: &str) -> Reply {
                 "auto-columns" => render_table(&t, &g.cells, t.cols, None),
                 _ => unreachable!(),
             };
-            Reply::ok(json!({ "edit": { "text": out } }))
+            let whole = replace_range(text, t.from, t.to, &out);
+            Reply::ok(json!({ "edit": { "text": whole } }))
         }
         other => Reply::fail(format!("tableedit: unknown operation {other}")),
     }
@@ -4329,6 +4330,20 @@ mod tests {
             &json!({"text": text, "op": "delete", "pos": pos}).to_string(),
         ));
         assert_eq!(answer["edit"]["text"], "\n");
+    }
+
+    #[test]
+    fn a_column_width_change_keeps_the_rest_of_the_document() {
+        let text = "לפני.\n\n#טבלה(עמודות: (2fr, 1fr), תא[א], תא[ב],)\n\nפסקה אחרי.\n";
+        let pos = u16p(text, text.find("א]").unwrap());
+        for op in ["set-width", "equal-columns", "auto-columns"] {
+            let answer = value(tableedit_request(
+                &json!({"text": text, "op": op, "pos": pos, "col": 0, "width": "3fr"}).to_string(),
+            ));
+            let t = answer["edit"]["text"].as_str().unwrap();
+            assert!(t.starts_with("לפני.\n\n#טבלה("), "{op}: {t}");
+            assert!(t.ends_with("\n\nפסקה אחרי.\n"), "{op}: {t}");
+        }
     }
 
     #[test]

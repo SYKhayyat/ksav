@@ -827,6 +827,22 @@ export function closeMenus(): void {
 }
 
 /**
+ * Fold the menu bar behind `☰` again after a row in it was chosen.
+ *
+ * `closeMenus` only shuts the dropdown. That is right when another menu in the
+ * same bar is about to open, and not enough when the writer has finished with
+ * the menu: the bar stayed unfolded across the chrome redraw a document switch
+ * causes, because `rerenderChrome` keeps an open bar open (#459). Picking a row
+ * is the end of the interaction, bar and all.
+ */
+export function foldShellMenubar(): void {
+  const bar = document.getElementById("shell-menubar");
+  if (!bar || bar.getAttribute("data-folded") !== "open") return;
+  bar.setAttribute("data-folded", "folded");
+  document.querySelector(".shell-menu-btn")?.setAttribute("aria-expanded", "false");
+}
+
+/**
  * Open one dropdown, closing every other. Returns whether it ended up open.
  *
  * `fill` runs only on the way open, which is what keeps a menu built at boot

@@ -1070,6 +1070,16 @@ function outOfDate(mutant) {
   return "";
 }
 
+/** `npm run <script>`: on Windows npm is a .cmd, which CreateProcess only starts through a shell. */
+function npmRun(script) {
+  if (process.platform === "win32") {
+    // One command line, not an argv with shell: Node warns (DEP0190) about the pair.
+    execFileSync(`npm.cmd run ${script}`, { cwd: APP, encoding: "utf8", stdio: "pipe", shell: true });
+    return;
+  }
+  execFileSync("npm", ["run", script], { cwd: APP, encoding: "utf8", stdio: "pipe" });
+}
+
 function dirty(rel) {
   try {
     return execFileSync("git", ["status", "--porcelain", "--", rel], { cwd: APP, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
@@ -1131,7 +1141,7 @@ function apply(mutant) {
       // turned five corpus documents red on 2026-12-15, every one green alone.
       const unlockBuild = takeHeavySync({ what: `rebuilding for ${mutant.id}` });
       try {
-        execFileSync("npm", ["run", mutant.rebuild], { cwd: APP, encoding: "utf8", stdio: "pipe" });
+        npmRun(mutant.rebuild);
       } catch (e) {
         return { red: false, output: `${e.stdout ?? ""}${e.stderr ?? ""}`, why: `rebuilding ${mutant.rebuild} failed` };
       } finally {
@@ -1167,7 +1177,7 @@ function apply(mutant) {
     if (mutant.rebuild) {
       const unlockBuild = takeHeavySync({ what: `rebuilding after ${mutant.id}` });
       try {
-        execFileSync("npm", ["run", mutant.rebuild], { cwd: APP, encoding: "utf8", stdio: "pipe" });
+        npmRun(mutant.rebuild);
       } catch {
         console.log(`  (the rebuild after restoring ${mutant.id} failed — rebuild before trusting a browser fence)`);
       } finally {

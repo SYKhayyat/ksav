@@ -342,8 +342,11 @@ export function nothingIsCopiedBackIn() {
   //   - `mutants.mjs` **writes** a deliberate bug into an engine `.rs` file,
   //     runs a fence, and restores the file. It reads no value out of the Rust;
   //     the mutant must make a check red, or the mutant run fails.
+  //   - `gate.test.mjs` names engine `.rs` **paths** to check that `gate.mjs
+  //     quick` selects the engine for them. It opens no Rust file and reads no
+  //     value from one; the path is the whole input to the mapping it tests.
   {
-    const allowed = ["facts.mjs", "docfacts.mjs", "wire.test.mjs", "skips.test.mjs", "openlink.test.mjs", "mutants.mjs"];
+    const allowed = ["facts.mjs", "docfacts.mjs", "wire.test.mjs", "skips.test.mjs", "openlink.test.mjs", "mutants.mjs", "gate.test.mjs"];
     const guilty = files
       .filter(([f]) => !allowed.includes(path.basename(f)))
       .filter(([, s]) => /\.rs"|\.rs'|\.rs`/.test(s))

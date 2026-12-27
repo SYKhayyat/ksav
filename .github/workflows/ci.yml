@@ -545,13 +545,14 @@ jobs:
     # `engine: true` marks the legs that hold a check reading the release binary;
     # the browser-slow rules never built one and still do not.
     #
-    # `nightly: true` legs hold the browser-slow rules, and they run on the
-    # nightly schedule only (#497). Run 52026205483 measured them: `doors` spent
-    # 717 s in its checks and `legible`/`keeping` 536 s, and behind the wasm
-    # build that put `doors` at 19.6 minutes — over the 15-minute mark every
-    # push job is held to. They are the slowest part of the slowest job, and the
-    # nightly run has no push to queue behind, so this is where they belong.
-    # The job-level `if:` below lets them skip on a push.
+    # The browser-slow legs (the ones that are nightly only, #497) are not in
+    # this matrix: they are the `wasm-nightly` job below, gated on the event
+    # with a job-level `if:` that does not read `matrix`.
+    # Run 52026205483 measured them: `doors` spent 717 s in its checks and
+    # `legible`/`keeping` 536 s, and behind the wasm build that put `doors` at
+    # 19.6 minutes — over the 15-minute mark every push job is held to. They
+    # are the slowest part of the slowest job, and the nightly run has no push
+    # to queue behind, so this is where they belong.
     strategy:
       fail-fast: false
       matrix:
@@ -580,31 +581,16 @@ jobs:
           - part: writing
             checks: browser-noteswriter browser-uatedit browser-interference browser-undoable browser-surfaces browser-firstminute
             engine: true
-          - part: showing
-            checks: browser-showing
-            engine: false
-            nightly: true
-          - part: errors
-            checks: browser-diagnostics browser-explore
-            engine: false
-            nightly: true
-          - part: legible
-            checks: browser-legible browser-keeping
-            engine: false
-            nightly: true
-          - part: covered
-            checks: browser-covered
-            engine: false
-            nightly: true
-          - part: doors
-            checks: browser-doors
-            engine: false
-            nightly: true
     # A push runs the browser legs that fit in the 15-minute budget; the
-    # `nightly: true` legs wait for the schedule. `matrix.nightly` is unset on
-    # the push legs, so the second half is true for them.
-    if: github.event_name == 'schedule' || matrix.nightly != true
-    steps:
+    # browser-slow legs wait for the schedule and live in `wasm-nightly` below.
+    #
+    # They are a separate job and not a `nightly: true` key filtered by a
+    # job-level `if:`: the `matrix` context is not available in
+    # `jobs.<job_id>.if` (only `github`, `needs`, `vars` and `inputs` are), so
+    # `if: ... || matrix.nightly != true` made GitHub reject the whole file as
+    # invalid and the run failed before a single job started. Splitting the
+    # matrix keeps the filter where the matrix is known.
+    steps: &wasm-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
@@ -729,6 +715,41 @@ jobs:
           KSAV_RULES_SEED: ${{ github.event_name == 'schedule' && 'random' || '' }}
           KSAV_RULES_WALKS: ${{ github.event_name == 'schedule' && '15' || '' }}
         run: node tools/gate.mjs ${{ matrix.checks }} --require
+
+  # The browser-slow legs (#497): the slowest part of the browser gate, over the
+  # 15-minute budget a push job is held to, so they run on the nightly schedule
+  # and on a manual dispatch only. Run 52026205483 measured them: `doors` spent
+  # 717 s in its checks and `legible`/`keeping` 536 s, and behind the wasm
+  # build that put `doors` at 19.6 minutes.
+  #
+  # Same steps as `wasm`, through the anchor above — the two jobs differ only in
+  # which legs they hold and the event they are gated on. `if:` here reads
+  # `github.event_name` alone, which is an allowed context at job level.
+  wasm-nightly:
+    name: browser engine nightly (${{ matrix.part }})
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: showing
+            checks: browser-showing
+            engine: false
+          - part: errors
+            checks: browser-diagnostics browser-explore
+            engine: false
+          - part: legible
+            checks: browser-legible browser-keeping
+            engine: false
+          - part: covered
+            checks: browser-covered
+            engine: false
+          - part: doors
+            checks: browser-doors
+            engine: false
+    steps: *wasm-steps
 
   # The half of the process that was missing.
   #

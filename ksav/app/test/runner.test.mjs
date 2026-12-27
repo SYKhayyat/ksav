@@ -229,6 +229,12 @@ export async function run() {
       "and does not carry a second one",
       !/const MODULES = \[/.test(runner),
     );
+    // #495: a runner that dies names the file it was in.
+    ok("the runner announces each file before running it", runner.includes("console.log(`▶ ${f}`)"));
+    ok(
+      "and reports the file it was in if the process exits mid-file",
+      runner.includes("the test runner stopped while in"),
+    );
   }
 
   nothingIsCopiedBackIn();

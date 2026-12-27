@@ -23,6 +23,30 @@ fn listedit(text: &str, op: &str, extra: Value) -> Value {
     value(services::call("listedit", &req.to_string()))
 }
 
+fn tableedit(text: &str, op: &str, extra: Value) -> Value {
+    let mut req = json!({ "text": text, "op": op });
+    if let (Some(dst), Some(src)) = (req.as_object_mut(), extra.as_object()) {
+        for (k, v) in src {
+            dst.insert(k.clone(), v.clone());
+        }
+    }
+    value(services::call("tableedit", &req.to_string()))
+}
+
+/// A cell carries every body the writer gave it (`תא[ב][הערה]`). Merging two
+/// cells kept only the first body of the second one and dropped the rest.
+#[test]
+fn merging_a_cell_keeps_its_further_bodies() {
+    let text = "#טבלה(עמודות: 2, תא[א], תא[ב][הערה],)";
+    let pos = u16p(text, text.find('א').unwrap());
+    let answer = tableedit(text, "merge", json!({ "pos": pos, "row": 0, "col": 0 }));
+    let merged = answer["edit"]["text"].as_str().unwrap();
+    assert!(
+        merged.contains("מיזוג(2)[א ב][הערה]"),
+        "the second body was lost: {merged}"
+    );
+}
+
 /// Adding an item to an empty list wrote a leading separator before the first
 /// item: `#רשימה()` became `#רשימה(,\n  פריט[])`, which does not compile.
 #[test]

@@ -15,8 +15,7 @@
 //!   · A masechta must sort where it sits in Shas. Alphabetically בבא בתרא
 //!     comes before בבא מציעא; in Shas it comes after.
 
-mod common;
-use common::{render, render_with, text};
+use crate::common::{render, render_with, text};
 
 use ksav_engine::probe::TextRun;
 use ksav_engine::DocConfig;

@@ -21,8 +21,7 @@
 //! mark would pass the first six tests and put a red badge in every correct
 //! list in the world. `a_consumed_child_leaves_nothing_behind` is that test.
 
-mod common;
-use common::{has_badge, page_text, render, visual_lines, BADGE_EN, BADGE_HE};
+use crate::common::{has_badge, page_text, render, visual_lines, BADGE_EN, BADGE_HE};
 use ksav_engine::DocConfig;
 
 fn bullets(body: &str) -> usize {
@@ -178,7 +177,7 @@ fn the_badge_speaks_the_document_s_language() {
         dir: "ltr".to_string(),
         ..DocConfig::default()
     };
-    let out = common::text(&common::render_with(
+    let out = crate::common::text(&crate::common::render_with(
         "stray: #item[alone] and that",
         &english,
     ));

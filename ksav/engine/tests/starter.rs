@@ -19,9 +19,7 @@
 //! second starter that compiles while the shipped one does not, which is exactly
 //! the failure this file exists to prevent.
 
-mod common;
-
-use common::starter_literal;
+use crate::common::starter_literal;
 use ksav_engine::{probe, DocConfig};
 
 /// `app/src/starter.ts`, read at compile time.

@@ -13,8 +13,7 @@
 //! are here, because a fix for the first that broke the second would style the
 //! rest of the document from one list.
 
-mod common;
-use common::{page_text, render, visual_lines};
+use crate::common::{page_text, render, visual_lines};
 
 #[test]
 fn a_numbering_pattern_reaches_every_depth() {

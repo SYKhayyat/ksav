@@ -18,8 +18,7 @@
 //! were going to be there anyway, so a test written against the runs passes just
 //! as happily when the colour is dropped.
 
-mod common;
-use common::{page_fills, page_text, render, visual_lines};
+use crate::common::{page_fills, page_text, render, visual_lines};
 
 #[test]
 fn a_highlight_takes_a_colour() {

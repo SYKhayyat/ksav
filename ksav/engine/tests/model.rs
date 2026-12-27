@@ -409,15 +409,35 @@ fn the_acceptance_document_is_only_its_numbered_sections() {
 #[test]
 fn the_notes_corpus_is_the_same_pages_written_from_the_model() {
     let cfg = DocConfig::default();
-    let mut compared = 0;
-    for (name, body) in corpus() {
-        reads_back(&name, &body);
-        // A corpus document that is there to show a refusal has no pages to
-        // compare; written from the model it must be refused as well.
-        if same_pages_or_refused_alike(&name, &body, &cfg, &Assets::default()) {
-            compared += 1;
-        }
-    }
+    let corpus = corpus();
+    let workers = test_workers();
+    let compared: usize = std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..workers)
+            .map(|first| {
+                let cfg = &cfg;
+                let corpus = &corpus;
+                scope.spawn(move || {
+                    let mut compared = 0;
+                    for (name, body) in corpus.iter().skip(first).step_by(workers) {
+                        reads_back(name, body);
+                        // A corpus document that is there to show a refusal has no pages to
+                        // compare; written from the model it must be refused as well.
+                        if same_pages_or_refused_alike(name, body, cfg, &Assets::default()) {
+                            compared += 1;
+                        }
+                    }
+                    compared
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|h| match h.join() {
+                Ok(n) => n,
+                Err(payload) => std::panic::resume_unwind(payload),
+            })
+            .sum()
+    });
     assert!(
         compared >= 75,
         "only {compared} corpus documents were compared"
@@ -1826,39 +1846,73 @@ const GENERATED: u64 = 400;
 /// put together by a seeded generator. Every defect the tests above name was
 /// found by this and not by the documents that ship, which do not put a
 /// comment before a list marker.
+/// How many threads one of the large sweeps uses.
+///
+/// The sweeps are hundreds of independent layouts; running them one after the
+/// next left a single test on one core for most of a minute. A small pool
+/// keeps the rest of the test binary's own parallel tests a share of the box.
+fn test_workers() -> usize {
+    std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4)
+        .clamp(2, 8)
+}
+
 #[test]
 fn generated_documents_are_the_same_pages_written_from_the_model() {
     let (cfg, assets) = (DocConfig::default(), generated_assets());
-    let (mut compared, mut taken_apart) = (0, 0);
-    for seed in 0..GENERATED {
-        let body = generate(seed);
-        let what = format!("generated document {seed}:\n{body}\n");
-        let flow = reads_back(&what, &body);
-        // A panic in the PDF writer is a refusal, and has to be one both ways.
-        let pages =
-            std::panic::catch_unwind(|| same_pages_or_refused_alike(&what, &body, &cfg, &assets));
-        match pages {
-            Ok(true) => {
-                compared += 1;
-                let whole = matches!(
-                    flow.blocks.as_slice(),
-                    [Block { kind: BlockKind::Raw(raw), .. }] if raw.shape == RawShape::Whole
-                );
-                if !whole {
-                    taken_apart += 1;
-                }
-            }
-            Ok(false) => {}
-            Err(panic) => {
-                let said = panic
-                    .downcast_ref::<String>()
-                    .map(String::as_str)
-                    .or_else(|| panic.downcast_ref::<&str>().copied())
-                    .unwrap_or("");
-                assert!(!said.contains("generated document"), "{said}");
-            }
-        }
-    }
+    let workers = test_workers();
+    let (compared, taken_apart): (usize, usize) = std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..workers)
+            .map(|first| {
+                let cfg = &cfg;
+                let assets = &assets;
+                scope.spawn(move || {
+                    let (mut compared, mut taken_apart) = (0, 0);
+                    for seed in (first as u64..GENERATED).step_by(workers) {
+                        let body = generate(seed);
+                        let what = format!("generated document {seed}:
+{body}
+");
+                        let flow = reads_back(&what, &body);
+                        // A panic in the PDF writer is a refusal, and has to be one both ways.
+                        let pages = std::panic::catch_unwind(|| {
+                            same_pages_or_refused_alike(&what, &body, cfg, assets)
+                        });
+                        match pages {
+                            Ok(true) => {
+                                compared += 1;
+                                let whole = matches!(
+                                    flow.blocks.as_slice(),
+                                    [Block { kind: BlockKind::Raw(raw), .. }] if raw.shape == RawShape::Whole
+                                );
+                                if !whole {
+                                    taken_apart += 1;
+                                }
+                            }
+                            Ok(false) => {}
+                            Err(panic) => {
+                                let said = panic
+                                    .downcast_ref::<String>()
+                                    .map(String::as_str)
+                                    .or_else(|| panic.downcast_ref::<&str>().copied())
+                                    .unwrap_or("");
+                                assert!(!said.contains("generated document"), "{said}");
+                            }
+                        }
+                    }
+                    (compared, taken_apart)
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|h| match h.join() {
+                Ok(v) => v,
+                Err(payload) => std::panic::resume_unwind(payload),
+            })
+            .fold((0, 0), |(c, t), (dc, dt)| (c + dc, t + dt))
+    });
     // The sweep is worth what it compared: bodies that compile, and that the
     // model took apart rather than kept whole.
     assert!(

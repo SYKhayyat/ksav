@@ -24,6 +24,7 @@ fn flake_packages() -> Vec<String> {
 
 #[test]
 fn the_button_installs_what_ci_builds_with() {
+    let _env = crate::env_lock();
     let mut flake = flake_packages();
     flake.sort();
     let mut ours: Vec<String> = tex::TL_PACKAGES.iter().map(|s| (*s).to_owned()).collect();
@@ -36,6 +37,7 @@ fn the_button_installs_what_ci_builds_with() {
 
 #[test]
 fn every_checked_file_comes_in_a_package_the_button_installs() {
+    let _env = crate::env_lock();
     for (file, pkg) in tex::PACKAGES {
         assert!(
             tex::TL_PACKAGES.contains(pkg),
@@ -54,6 +56,7 @@ fn install(lualatex: &str, source: tex::Source, missing: &[&'static str]) -> tex
 
 #[test]
 fn the_fix_is_one_command_for_the_tex_there_is() {
+    let _env = crate::env_lock();
     let missing = ["reledmac.sty", "suffix.sty", "xargs.sty"];
     let tl = install(
         "/usr/local/texlive/2025/bin/x86_64-linux/lualatex",
@@ -90,6 +93,7 @@ fn the_fix_is_one_command_for_the_tex_there_is() {
 
 #[test]
 fn whose_tex_it_is_is_read_off_where_it_lives() {
+    let _env = crate::env_lock();
     assert_eq!(
         tex::source_of(Path::new("/nix/store/abc-texlive/bin/lualatex"), false),
         tex::Source::Nix
@@ -110,6 +114,7 @@ fn whose_tex_it_is_is_read_off_where_it_lives() {
 
 #[test]
 fn the_profile_keeps_everything_in_ksavs_folder() {
+    let _env = crate::env_lock();
     let home = Path::new("/data/ksav/tex");
     let profile = texinstall::profile(home);
     assert!(
@@ -135,6 +140,7 @@ fn the_profile_keeps_everything_in_ksavs_folder() {
 #[cfg(unix)]
 #[test]
 fn ksavs_own_tex_is_found_first() {
+    let _env = crate::env_lock();
     use std::os::unix::fs::PermissionsExt;
     let home = std::env::temp_dir().join(format!("ksav-tex-home-{}", std::process::id()));
     let bin = home.join("bin").join("x86_64-linux");
@@ -174,12 +180,14 @@ fn ksavs_own_tex_is_found_first() {
 
 #[test]
 fn an_unknown_action_is_refused() {
+    let _env = crate::env_lock();
     assert!(texinstall::tex_request(r#"{"do":"explode"}"#).is_err());
 }
 
 /// #323: a mirror redirect must not land the executable installer on HTTP.
 #[test]
 fn the_installer_downloads_only_over_https() {
+    let _env = crate::env_lock();
     let args: Vec<String> = texinstall::curl_args(
         "https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/install-tl-unx.tar.gz",
         Path::new("/tmp/install-tl-unx.tar.gz"),
@@ -203,6 +211,7 @@ fn the_installer_downloads_only_over_https() {
 /// whatever the rolling `tlnet` is serving today.
 #[test]
 fn the_release_is_pinned_to_a_frozen_tlnet_final() {
+    let _env = crate::env_lock();
     assert!(
         texinstall::MIRROR.starts_with("https://"),
         "{}",
@@ -228,6 +237,7 @@ fn the_release_is_pinned_to_a_frozen_tlnet_final() {
 /// sibling `.sha512` is never fetched.
 #[test]
 fn the_digest_is_the_one_pinned_in_the_source_not_the_mirrors_word() {
+    let _env = crate::env_lock();
     // One download, the archive itself: nothing asks the channel that served the
     // file what the file's checksum is.
     let plan = texinstall::downloads(Path::new("/tmp/work"));
@@ -257,6 +267,7 @@ fn the_digest_is_the_one_pinned_in_the_source_not_the_mirrors_word() {
 /// against a vector computed here (sha512 of `abc`), with no network.
 #[test]
 fn the_digest_comparison_is_sha512_of_the_whole_file() {
+    let _env = crate::env_lock();
     let abc = "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a\
                2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f";
     assert!(texinstall::digest_matches(b"abc", abc));
@@ -272,6 +283,7 @@ fn the_digest_comparison_is_sha512_of_the_whole_file() {
 #[test]
 #[ignore = "downloads TeX Live; run it by hand with --ignored"]
 fn the_button_installs_a_tex_that_builds() {
+    let _env = crate::env_lock();
     // Under KSAV_TEX_HOME if set, else the real data folder.
     texinstall::start();
     loop {
@@ -292,6 +304,7 @@ fn the_button_installs_a_tex_that_builds() {
 /// every path line is one field, and the safe path itself is untouched.
 #[test]
 fn a_profile_survives_a_home_with_a_space_or_a_hebrew_letter() {
+    let _env = crate::env_lock();
     for home in [
         Path::new("/home/a user/.local/share/ksav/tex"),
         Path::new("/home/משה/.local/share/ksav/tex"),

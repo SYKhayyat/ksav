@@ -40,9 +40,7 @@
 //! this repository has, and a fifth written in a shape this file cannot read
 //! fails the count rather than passing silently.
 
-mod common;
-
-use common::repo::{field, named, normalise, root, uncommented};
+use crate::common::repo::{field, named, normalise, root, uncommented};
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};

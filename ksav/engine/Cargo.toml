@@ -2,6 +2,9 @@
 name = "ksav-engine"
 version = "0.1.1"
 edition = "2021"
+# One integration test binary instead of one per file under tests/.
+# 124 separate binaries statically linked the whole Typst compiler each.
+autotests = false
 description = "Hebrew-first typesetting engine built on real Typst compilation"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/SYKhayyat/ksav"
@@ -15,6 +18,14 @@ path = "src/lib.rs"
 [[bin]]
 name = "ksav"
 path = "src/main.rs"
+
+[[test]]
+name = "main"
+path = "tests/main.rs"
+
+[[test]]
+name = "isolated"
+path = "tests/isolated.rs"
 
 [dependencies]
 # The one lexer: `ksav-lex` is the lexical core of `src/scan.rs`, shared with
@@ -141,7 +152,25 @@ girsa-ref = { version = "=0.5.6", git = "https://github.com/SYKhayyat/sefer-crat
 embed-ui = ["dep:include_dir"]
 
 [profile.dev]
-opt-level = 1        # typst is slow to run unoptimized; keep dev builds usable
+# The engine crate itself compiles at opt-level 0 so a one-file edit relinks
+# quickly. The Typst compiler is the slow part to *run*, so dependencies keep
+# one level of optimisation; that is the per-package setting this profile exists
+# for, and debug info is off because test failures point at source lines anyway.
+opt-level = 0
+debug = 0
+
+[profile.dev.package."*"]
+opt-level = 1
+debug = 0
+
+[profile.test]
+inherits = "dev"
+opt-level = 0
+debug = 0
+
+[profile.test.package."*"]
+opt-level = 1
+debug = 0
 
 [profile.release]
 opt-level = 3

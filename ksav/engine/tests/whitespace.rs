@@ -19,8 +19,7 @@
 //! Typst's behaviour rather than Ksav's, which is precisely why they are pinned
 //! here: nothing in this repository would otherwise notice the day they change.
 
-mod common;
-use common::render;
+use crate::common::render;
 
 use ksav_engine::probe::TextRun;
 

@@ -35,9 +35,7 @@
 //! because a rule that goes quiet when its subject moves is how the first two
 //! stayed right while the third was missing.
 
-mod common;
-
-use common::repo::{named, root, shown, uncommented};
+use crate::common::repo::{named, root, shown, uncommented};
 use std::path::Path;
 
 /// The shell's manifest, the one file this repository actually has.

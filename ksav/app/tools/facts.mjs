@@ -49,7 +49,7 @@ import { ENGINE } from "./paths.mjs";
 export const ARTEFACT = path.join(ENGINE, "facts.gen.json");
 
 /** How to make it current again, said the same way everywhere. */
-export const REGENERATE = "KSAV_BLESS=1 cargo test --test facts   (in ksav/engine)";
+export const REGENERATE = "KSAV_BLESS=1 cargo test --test main -- facts::   (in ksav/engine)";
 
 let cached = null;
 

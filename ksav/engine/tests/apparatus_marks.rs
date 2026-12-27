@@ -18,8 +18,7 @@
 //! two apparatuses apart, since a footnote `¹` and an endnote `¹` on one page
 //! are identical in every measurement except the one that matters.
 
-mod common;
-use common::render;
+use crate::common::render;
 
 use ksav_engine::probe::{self, TextRun};
 

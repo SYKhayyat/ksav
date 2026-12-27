@@ -14,8 +14,7 @@
 //!   3. one mark can overrule that, or opt out of it — and `כפה` on the class
 //!      overrules both back.
 
-mod common;
-use common::{render, render_with, text};
+use crate::common::{render, render_with, text};
 
 use ksav_engine::probe::{self, TextRun};
 use ksav_engine::DocConfig;

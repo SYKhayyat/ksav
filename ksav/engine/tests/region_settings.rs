@@ -19,8 +19,6 @@
 //! rather than written here, because a list written here is the thing that goes
 //! stale — a key added tomorrow is swept the moment it is added, or this fails.
 
-mod common;
-
 use ksav_engine::{probe, DocConfig};
 
 /// The keys of `#let _rg_own = (…)`, read out of `ksav.typ`.

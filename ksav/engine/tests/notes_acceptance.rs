@@ -19,9 +19,7 @@
 //!
 //! Everything else here is a specific document exercising a specific mechanism.
 
-mod common;
-
-use common::{line_with, render, render_sized, visual_lines};
+use crate::common::{line_with, render, render_sized, visual_lines};
 use ksav_engine::{probe, DocConfig};
 
 /// The corpus document by that name.

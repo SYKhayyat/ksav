@@ -12,8 +12,7 @@
 //! Nothing here asserts `ok()`. Every apparatus bug this project has had
 //! compiled cleanly and was wrong on the page.
 
-mod common;
-use common::{render, render_with, text};
+use crate::common::{render, render_with, text};
 
 use ksav_engine::probe::{self, Line, TextRun};
 use ksav_engine::DocConfig;

@@ -45,9 +45,7 @@
 //! the second one wraps, and wrapping is where a narrow stream column and a wide
 //! figure meet.
 
-mod common;
-
-use common::{render, text};
+use crate::common::{render, text};
 use ksav_engine::probe::{self, Line};
 
 /// The document every case shares: one side-by-side stream, so the entry has a

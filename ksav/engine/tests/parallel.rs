@@ -1,8 +1,6 @@
 //! Parallel texts in sync (#277): the model, the capability table, and the
 //! two TeX writers.
 
-mod common;
-
 use std::collections::HashMap;
 use std::sync::atomic::AtomicBool;
 
@@ -421,7 +419,7 @@ fn empty_sides_print_only_what_they_carry() {
             "Translation",
         ),
     ] {
-        let text = common::page_text(source);
+        let text = crate::common::page_text(source);
         assert!(text.contains(want), "{want} did not print on Typst: {text}");
         let doc = read(source);
         let tex = latex::emit(&doc);
@@ -438,7 +436,7 @@ fn empty_sides_print_only_what_they_carry() {
     }
 
     let empty = "#מקביל(פריסה: \"עמודים\", עיגון: \"בלוקים\")[][]\n";
-    let text = common::page_text(empty);
+    let text = crate::common::page_text(empty);
     assert!(
         !text.contains("מקור") && !text.contains("Translation"),
         "{text}"
@@ -489,7 +487,7 @@ fn parallel_notes_niqqud_and_mixed_direction_on_all_three_engines() {
         flow,
         "written from the model it is a different document:\n{written}"
     );
-    let printed = common::page_text(source);
+    let printed = crate::common::page_text(source);
     for want in [
         "בְּרֵאשִׁית",
         "פֵּרוּשׁ",
@@ -788,7 +786,7 @@ fn a_parallel_setting_it_does_not_take_is_refused() {
 /// prelude cannot read stops the compile and says which.
 #[test]
 fn typst_prints_a_lone_parallel_side_and_refuses_an_unknown_layout() {
-    let text = common::page_text("#מקביל[רק צד אחד]\n");
+    let text = crate::common::page_text("#מקביל[רק צד אחד]\n");
     assert!(text.contains("רק צד אחד"), "{text}");
     assert!(
         ksav_engine::probe::layout("#מקביל(פריסה: \"משהו\")[א][ב]\n", &DocConfig::default())
@@ -820,7 +818,7 @@ fn six_deep_notes_and_two_series_in_a_parallel_pair_keep_every_text() {
     for word in ["אב", "בן", "גד", "דה", "הו", "זן", "מראה", "Translation"] {
         assert!(ctx.contains(word), "{word} missing from:\n{ctx}");
     }
-    let printed = common::page_text(source);
+    let printed = crate::common::page_text(source);
     for word in ["אב", "בן", "גד", "דה", "הו", "זן", "מראה", "Translation"] {
         assert!(
             printed.contains(word),

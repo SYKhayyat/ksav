@@ -19,8 +19,7 @@
 //! is one function for all nine kinds precisely so that these tests can be one
 //! shape repeated: set the global, override one instance, force the global back.
 
-mod common;
-use common::{render, render_with, text};
+use crate::common::{render, render_with, text};
 
 use ksav_engine::probe::{self, TextRun};
 use ksav_engine::DocConfig;

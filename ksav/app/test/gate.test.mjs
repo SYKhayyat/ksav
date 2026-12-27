@@ -328,7 +328,7 @@ function permitted(line) {
   if (/npm test --\s+\S/.test(line)) return true;
   // A run that **writes** rather than checks.
   //
-  // `KSAV_BLESS=1 cargo test --test facts` regenerates
+  // `KSAV_BLESS=1 cargo test --test main -- facts::` regenerates
   // `engine/facts.gen.json`; the gate's engine check runs the same test in its
   // verifying mode. So this is not a second copy of a check — it is the only
   // way to perform a different operation, and it is by construction not the
@@ -1242,8 +1242,8 @@ export async function run() {
 
   // ------------------------------------- the release engine check is not an hour
   //
-  // `--release` brings `lto = "thin"` with it, and `ksav/engine/tests/` is forty
-  // files, so cargo links forty binaries and each one is a whole-program
+  // `--release` brings `lto = "thin"` with it, and `ksav/engine/tests/` used to be 124
+  // files, each its own test binary and each one is a whole-program
   // optimisation pass over the whole Typst compiler. Measured on the runner:
   // seventy-five minutes, of which clippy is 31 seconds and the tests are
   // eleven. `CARGO_PROFILE_RELEASE_LTO` on the step is what takes it off.
@@ -1767,7 +1767,7 @@ jobs:
       const [file, [, line]] = entry;
       // `facts.mjs` is the one file allowed to state it: that is the definition.
       const source = file === "ksav/app/tools/facts.mjs";
-      return !source && file.startsWith("ksav/app/tools/") && /cargo test --test facts/u.test(line);
+      return !source && file.startsWith("ksav/app/tools/") && /cargo test --test main -- facts::/u.test(line);
     });
     ok(
       "the regenerate command has one spelling" +

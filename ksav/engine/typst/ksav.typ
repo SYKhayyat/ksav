@@ -1962,12 +1962,6 @@
 // they cannot see in the margin is a number they cannot use.
 #let _ln_label = label("ksav-ln")
 
-/// Every line the layout numbered, as `(number, page, y)`, in document order.
-#let _ln_marks() = query(_ln_label).map(m => {
-  let l = m.location()
-  (m.value, l.page(), l.position().y)
-})
-
 /// The line `org` sits on, or `none` when the sefer numbers no lines.
 /// **The last line at or above the marker, and not the nearest one.** Measured:
 /// a line's mark comes back at 107.08pt and a marker written on that same line at
@@ -2486,37 +2480,10 @@
 //
 // They looked like different problems for a long time. They are the same
 // question asked about a page break and about a corner.
-//
-// # Why this is not a fold over lines
-//
-// Typst will not hand back a laid-out line list, so there is nothing to fold.
-// What it will do is `measure`, and measure is exact — `measure.ksav` records
-// height=210.96pt width=360pt on a real block. So the search is over *prefixes
-// of the source*, and the exactness comes from the engine rather than from
-// arithmetic about characters per line.
-//
-// The prior art estimates instead. sefer-engine's spec says "~45–50 Hebrew
-// characters per line" and "lines ≈ height / 13.5"; talmudifier repeatedly
-// renders test PDFs with line numbers and reads the heights back, which its own
-// author calls ponderous and very hacky. One `measure` call answers what a test
-// render answers, at compile time, with no file on disk.
-//
-// # Word granularity, and saying so
-//
-// The cut is between words. A paragraph break is preferred to a sentence break
-// and a sentence break to a plain space, because that is the order a reader
-// notices a seam — but a table, a figure or a nested structure has no seam at
-// all, and for those this returns the whole thing and no remainder. The caller
-// then has to fall back to something that does not cut, which is what the
-// window is for. **A cut that silently drops what it cannot divide is the one
-// failure this must not have.**
-#let _ct_seps = (
-  // In order of preference: a paragraph, then a sentence, then a word.
-  ("\n\n", 3),
-  (". ", 2),
-  (" ", 1),
-)
-
+// The cut is between words: a paragraph break is preferred to a sentence break
+// and a sentence break to a plain space. A table, figure or nested structure has
+// no seam to cut at, and **a cut that silently drops what it cannot divide is
+// the one failure this must not have.**
 /// The words of `s`, with the separator that follows each kept on it.
 /// Kept rather than dropped so that joining a prefix reproduces the source
 /// exactly: a cut that loses the spaces it cut at would reflow the half it kept.
@@ -2881,18 +2848,13 @@
 // a grid should get its font's own metrics.
 #let _bl_edges = (top: 0.75em, bottom: -0.25em)
 
-// The smallest fraction of the type size that still reads as leading. Below
-// this the lines touch, so a size too big for one grid step takes two — a 20pt
-// heading on a 14pt grid advances 28pt, and lands back on the grid.
 // The smallest fraction of the type size that still reads as leading, and the
-// multiple of the body size a bare `רשת_בסיס: true` means. Both are settings for
-// the same reason everything here is: they are decisions about a page, and the
-// numbers that were right for the first sefer are not a law.
+// multiple of the body size a bare `רשת_בסיס: true` means. Below the fraction the
+// lines touch, so a size too big for one grid step takes two.
 #let _bl_min_default = 0.2
 #let _bl_ratio_default = 1.4
 #let _bl_min_st = state("ksav-grid-min", _bl_min_default)
 #let _bl_ratio_st = state("ksav-grid-ratio", _bl_ratio_default)
-#let _bl_min = _bl_min_default
 
 /// The leading that puts text of size `s` on a grid of `g`.
 #let _bl_lead(g, s, מזערי: _bl_min_default) = {
@@ -3671,7 +3633,6 @@
 /// adding a side channel to a finished sefer does not re-paginate it.
 #let _sn_free_share_default = 0.8
 #let _sn_free_share_st = state("ksav-sn-free-share", _sn_free_share_default)
-#let _sn_free_share = _sn_free_share_default
 #let _sn_free() = calc.max(_pg_margin("left"), _pg_margin("right")) * _sn_free_share_st.get()
 
 
@@ -3689,7 +3650,6 @@
 // decision, and 0.7 is only what it was when it was a constant.
 #let _ap_free_share_default = 0.7
 #let _ap_free_share_st = state("ksav-free-share", _ap_free_share_default)
-#let _ap_free_share = _ap_free_share_default
 
 /// How much room a page-foot region actually has.
 ///
@@ -6647,7 +6607,6 @@
 //
 // A note that stays may still be clamped to the page — off the paper is never a
 // choice — so `false` is *"do not shift for a neighbour"*, not *"draw anywhere"*.
-#let _sn_shifts = ("הימנע", "התעלם")
 #let _sn_may_shift(it) = {
   let v = it.at("shift", default: auto)
   v == auto or v == true or v == "הימנע"

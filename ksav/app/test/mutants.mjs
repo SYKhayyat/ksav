@@ -875,7 +875,7 @@ const MUTANTS = [
     id: "heights-list-cut-at-first-paren",
     fence: "height_spellings",
     why: "The heights list cut at its first `)`, which is #423: a list that starts with a height in lines loses the height after it",
-    run: ["cargo", "test", "--release", "--manifest-path", "../engine/Cargo.toml", "--test", "height_spellings", "heights_list"],
+    run: ["cargo", "test", "--release", "--manifest-path", "../engine/Cargo.toml", "--test", "main", "height_spellings::every_spelling_in_a_heights_list_means_the_same_room"],
     red: /its place does not matter, a new break/u,
     steps: [{ replace: "../engine/src/geometry.rs", from: "fn closing_paren(s: &str) -> Option<usize> {", to: "fn closing_paren(s: &str) -> Option<usize> { return s.find(')');" }],
   },

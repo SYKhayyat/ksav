@@ -200,6 +200,11 @@ jobs:
     name: mutations (${{ matrix.shard }} of 4)
     runs-on: ubuntu-22.04
     timeout-minutes: 45
+    # A rare, exhaustive check: every declared mutation costs a full release
+    # relink of the engine, and a push only needs to know the fences hold.
+    # Nightly and manual dispatch run it; nothing was dropped from the gate,
+    # it is listed in the nightly job set.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
@@ -283,6 +288,15 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version-file: .nvmrc
+      # cargo-nextest, pinned. `engine-tests` runs the unit and integration
+      # binaries through it (doc tests stay with `cargo test --doc` in
+      # `engine-doctests`). The restore above brings ~/.cargo/bin, so once the
+      # cache is warm this step is a version check rather than a compile.
+      - name: Install cargo-nextest
+        run: |
+          if ! cargo nextest --version 2>/dev/null | grep -q '^cargo-nextest 0\.9\.154 '; then
+            cargo install cargo-nextest --version 0.9.154 --locked
+          fi
 
       # Lints then tests, and the tests in release: compiling documents through
       # a debug Typst is slow enough to matter here, and nowhere else. That is
@@ -465,6 +479,13 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version-file: .nvmrc
+      # The same pinned nextest as the Linux engine job; `engine-tests` runs
+      # through it on every platform the engine group is measured on.
+      - name: Install cargo-nextest
+        run: |
+          if ! cargo nextest --version 2>/dev/null | grep -q '^cargo-nextest 0\.9\.154 '; then
+            cargo install cargo-nextest --version 0.9.154 --locked
+          fi
       # The same command and the same reason as the Linux engine job: forty test
       # binaries, each statically linking the whole Typst compiler, and the
       # optimisation pass is the only thing this turns off.
@@ -521,6 +542,13 @@ jobs:
       - name: The git this machine has
         shell: pwsh
         run: git --version
+      # The same pinned nextest as the Linux and macOS engine jobs.
+      - name: Install cargo-nextest
+        shell: bash
+        run: |
+          if ! cargo nextest --version 2>/dev/null | grep -q '^cargo-nextest 0\.9\.154 '; then
+            cargo install cargo-nextest --version 0.9.154 --locked
+          fi
       - name: Check
         working-directory: ./ksav
         env:
@@ -556,31 +584,43 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # Balanced by the per-check times of run 52068285796 (the log appears
+        # at the foot of each check). The slowest single check is
+        # browser-previewreload at 218 s; no leg holds more than about that.
+        # `engine: true` only where a held check reads the release binary:
+        # browser-notepages (`notepages.mjs` shells out to the PDF printer) and
+        # browser-previewpages, plus the full suite which may exercise both.
         include:
           - part: suite
             checks: browser-suite
             engine: true
-          - part: first looks
-            checks: browser-firstlook browser-survives browser-toggles
-            engine: true
-          - part: files
-            checks: browser-fileactions browser-reload
-            engine: true
-          - part: layout
-            checks: browser-pagesetup browser-arrangement
-            engine: true
-          - part: panes
-            checks: browser-panewalk browser-scroll browser-previewpages
-            engine: true
           - part: preview
-            checks: browser-previewreload browser-popups
-            engine: true
+            checks: browser-previewreload
+            engine: false
+          - part: files
+            checks: browser-fileactions
+            engine: false
           - part: words
-            checks: browser-notepages browser-drawn browser-dialogs browser-direction browser-typing browser-incremental
+            checks: browser-notepages browser-drawn
+            engine: true
+          - part: first looks
+            checks: browser-firstlook browser-direction
+            engine: false
+          - part: survives
+            checks: browser-survives browser-incremental browser-dialogs
+            engine: false
+          - part: panes
+            checks: browser-panewalk browser-reload
+            engine: false
+          - part: pages
+            checks: browser-previewpages browser-pagesetup browser-arrangement browser-surfaces browser-firstminute
             engine: true
           - part: writing
-            checks: browser-noteswriter browser-uatedit browser-interference browser-undoable browser-surfaces browser-firstminute
-            engine: true
+            checks: browser-noteswriter browser-typing
+            engine: false
+          - part: extras
+            checks: browser-interference browser-undoable browser-scroll browser-uatedit browser-toggles browser-popups
+            engine: false
     # A push runs the browser legs that fit in the 15-minute budget; the
     # browser-slow legs wait for the schedule and live in `wasm-nightly` below.
     #
@@ -630,7 +670,14 @@ jobs:
       # cargo cache brings the binary without the record that cargo installed it,
       # and cargo then refuses to overwrite it.
       - name: Install wasm-pack
-        run: cargo install wasm-pack --version 0.13.1 --locked --force
+        run: |
+          # The cargo cache restores ~/.cargo/bin, so a warm runner already has
+          # the binary even though the install record is gone; --force then
+          # rebuilt wasm-pack from source (44-74 s per leg). Keep the version
+          # pinned and let a dressed binary answer.
+          if ! wasm-pack --version 2>/dev/null | grep -q '^wasm-pack 0\.13\.1 '; then
+            cargo install wasm-pack --version 0.13.1 --locked --force
+          fi
 
       # The in-browser build is one of the three ways Ksav ships, and it was the
       # only one nothing checked: `app/src/wasmpkg/` is git-ignored and built
@@ -935,6 +982,10 @@ jobs:
     name: the Emacs package, current Emacs
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    # Rare and network-dependent (it downloads package-lint from MELPA on every
+    # run). Nightly and manual dispatch keep it measured; a push does not wait
+    # for it. Nothing was dropped from the gate.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Install Emacs

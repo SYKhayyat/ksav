@@ -3101,6 +3101,15 @@
 #let _ap_fresh_page(want) = if want == true { pagebreak() }
 
 #let _ap_note(cfg, lbl, scope, g, body, own: (:), שם: none, אזור: none) = {
+  // The reflowable export has no page foot to place a band on, and `place` is
+  // ignored there: the marker kept its super, the hidden body left with the
+  // ignored `place`, and a note in a declared channel lost its words. In HTML
+  // it is an ordinary footnote like any other note; the paged target below is
+  // unchanged.
+  if target() == "html" {
+    footnote(body)
+    return
+  }
   // The registration and its label on **one line**: this is markup, so a
   // newline inside the brackets is a space on the page, and a multi-line
   // version of this block printed a gap in front of every marker in every

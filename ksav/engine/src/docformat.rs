@@ -1835,6 +1835,44 @@ fn restore_org_escapes(s: String) -> String {
         .collect()
 }
 
+/// Org's braced scripts, as the writer in `Dialect::emphasis` writes them:
+/// `_{…}` and `^{…}`. The paired-delimiter reader cannot see them (`_{` is
+/// not the `_…_` underline it looks for), so Ksav's own exported subscript
+/// and superscript came back as the literal characters. Only a braced form
+/// converts; a bare `_` still goes through the underline reader above.
+fn org_scripts(line: &str) -> String {
+    let chars: Vec<char> = line.chars().collect();
+    let mut out = String::new();
+    let mut i = 0usize;
+    while i < chars.len() {
+        let c = chars[i];
+        if (c == '_' || c == '^') && chars.get(i + 1) == Some(&'{') {
+            let mut depth = 1usize;
+            let mut j = i + 2;
+            while j < chars.len() && depth > 0 {
+                match chars[j] {
+                    '{' => depth += 1,
+                    '}' => depth -= 1,
+                    _ => {}
+                }
+                if depth > 0 {
+                    j += 1;
+                }
+            }
+            if depth == 0 {
+                let inner: String = chars[i + 2..j].iter().collect();
+                let command = if c == '_' { "תחתי" } else { "עילי" };
+                out.push_str(&marked(&format!("#{command}[{inner}]")));
+                i = j + 1;
+                continue;
+            }
+        }
+        out.push(c);
+        i += 1;
+    }
+    out
+}
+
 fn is_hebrew_letter(c: char) -> bool {
     ('\u{05d0}'..='\u{05ea}').contains(&c)
 }
@@ -2064,6 +2102,7 @@ impl OrgCtx {
         out = inline_emphasis(&out, '/', true, "נטוי");
         out = inline_emphasis(&out, '+', false, "קו_חוצה");
         out = inline_emphasis(&out, '_', false, "קו_תחתון");
+        out = org_scripts(&out);
         restore_org_escapes(out)
     }
 
@@ -2333,6 +2372,19 @@ fn from_org(text: &str) -> Value {
     let mut i = 0usize;
     while i < lines.len() {
         if let Some((label, first)) = def_line(&lines[i]) {
+            // A bare `[fn:1]` line with nothing after the marker and no
+            // indented continuation is a reference, not an empty definition.
+            // The Org writer emits this shape for a multi-line note that
+            // stands at the start of a line (the definition follows at the
+            // foot); reading it as a definition swallowed the paragraph that
+            // followed and discarded the real definition below.
+            let continuation = lines
+                .get(i + 1)
+                .is_some_and(|l| l.starts_with("  ") && !l.trim().is_empty());
+            if first.is_empty() && !continuation {
+                i += 1;
+                continue;
+            }
             let mut body = vec![first];
             let mut blanks = 0usize;
             let mut j = i + 1;
@@ -4008,6 +4060,25 @@ mod tests {
         assert!(out.contains("[fn:1] שורה ראשונה"), "{out}");
     }
 
+    /// A multi-line note that stands at the start of a line is written as a
+    /// numbered `[fn:1]` reference there with its definition at the foot. The
+    /// reader took that bare reference line for an empty definition and ate
+    /// the paragraph after it, losing the body and the real definition.
+    #[test]
+    fn a_multiline_note_at_line_start_round_trips_through_org() {
+        let source = "#הערה[ערה\nממשיכה]\n\nגוף\n";
+        let org = convert("ksav", "org", source)["text"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let back = convert("org", "ksav", &org);
+        let body = back["body"].as_str().unwrap();
+        assert!(body.contains("ערה"), "{body}");
+        assert!(body.contains("ממשיכה"), "{body}");
+        assert!(body.contains("גוף"), "{body}");
+        assert_eq!(body.matches("#הערה[ערה ממשיכה]").count(), 1, "{body}");
+    }
+
     /// A multi-line Org note at the start of a line is still a definition, so
     /// it takes its number before its body is walked: a note nested inside it
     /// is numbered after it (#528).
@@ -4024,6 +4095,24 @@ mod tests {
         assert!(out.contains("[fn:1] שורה ראשונה"), "{out}");
         assert!(out.contains("[fn:2] פנימית"), "{out}");
         assert!(!out.contains("[fn:1] פנימית"), "{out}");
+    }
+
+    /// The Org writer spells Ksav's subscript and superscript `_{…}` and
+    /// `^{…}`. The reader only knew the bare `_…_` underline, so a round trip
+    /// turned both back into literal characters.
+    #[test]
+    fn org_scripts_round_trip_as_their_marks() {
+        let source = "#תחתי[ח] #עילי[ז]\n";
+        let org = convert("ksav", "org", source)["text"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(org.contains("_{ח}"), "{org}");
+        assert!(org.contains("^{ז}"), "{org}");
+        let back = convert("org", "ksav", &org);
+        let body = back["body"].as_str().unwrap();
+        assert!(body.contains("#תחתי[ח]"), "{body}");
+        assert!(body.contains("#עילי[ז]"), "{body}");
     }
 
     /// A numbered list's first number is part of the list. Org writes it as

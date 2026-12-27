@@ -2466,15 +2466,19 @@ fn from_org(text: &str) -> Value {
             continue;
         }
         if line.to_lowercase().trim().starts_with(":properties:") {
-            flush_para(&mut para, &mut out, &mut ctx);
-            flush_list(&mut list, &mut out);
-            flush_table(&mut table, &mut out);
-            ctx.drop_(DROPPED_PROPERTY_DRAWERS);
-            while i < lines.len() && !lines[i].to_lowercase().trim().starts_with(":end:") {
-                i += 1;
+            // Only a drawer that actually ends at `:END:` is a drawer. Without
+            // the end line the old loop ran to the end of the file and dropped
+            // every word after the opening line with no way to notice.
+            let closing =
+                (i + 1..lines.len()).find(|&k| lines[k].to_lowercase().trim().starts_with(":end:"));
+            if let Some(end) = closing {
+                flush_para(&mut para, &mut out, &mut ctx);
+                flush_list(&mut list, &mut out);
+                flush_table(&mut table, &mut out);
+                ctx.drop_(DROPPED_PROPERTY_DRAWERS);
+                i = end + 1;
+                continue;
             }
-            i += 1;
-            continue;
         }
         if let Some(&stop) = definition_end.get(&i) {
             flush_para(&mut para, &mut out, &mut ctx);
@@ -3266,6 +3270,25 @@ mod tests {
             .to_string();
         assert!(table.contains(r"א \| ב"), "{table}");
         assert!(!table.contains(r"א \\|"), "{table}");
+    }
+
+    /// An unterminated property drawer is malformed, but the words after it
+    /// are still the writer's. The old skip ran to end of file and deleted all
+    /// of them.
+    #[test]
+    fn an_unterminated_property_drawer_does_not_swallow_the_rest_of_the_file() {
+        let answer = convert("org", "ksav", ":PROPERTIES:\n:x: 1\ntext after\n");
+        let body = answer["body"].as_str().unwrap();
+        assert!(body.contains("text after"), "{body}");
+        let valid = convert("org", "ksav", ":PROPERTIES:\n:x: 1\n:END:\n\n* ראשון\n");
+        let kept = valid["body"].as_str().unwrap();
+        assert!(kept.contains("#כותרת1[ראשון]"), "{kept}");
+        assert!(!kept.contains(":x:"), "{kept}");
+        let dropped = valid["dropped"].as_array().unwrap();
+        assert!(
+            dropped.iter().any(|d| d == "property drawers"),
+            "{dropped:?}"
+        );
     }
 
     #[test]

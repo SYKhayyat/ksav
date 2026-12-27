@@ -963,7 +963,11 @@ mod tests {
         // actually running.
         static SCRATCH: std::sync::Once = std::sync::Once::new();
         SCRATCH.call_once(|| {
-            let dir = std::env::temp_dir().join("ksav-post-tests");
+            // One directory per test process. Under cargo-nextest every test
+            // runs in a process of its own, and a shared name let two of them
+            // remove and truncate each other's inbox: the test that had just
+            // written an arrival found it gone.
+            let dir = std::env::temp_dir().join(format!("ksav-post-tests-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             let _ = std::fs::create_dir_all(&dir);
             std::env::set_var("GIRSA_POST_HOME", &dir);

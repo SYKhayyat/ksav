@@ -47,6 +47,22 @@ fn merging_a_cell_keeps_its_further_bodies() {
     );
 }
 
+/// Unwrapping a heading kept only its first body and deleted the rest along
+/// with the command.
+#[test]
+fn unwrapping_a_heading_keeps_every_body() {
+    let text = "#כותרת1[אאא][בבב]\nגוף\n";
+    let answer = value(services::call(
+        "headingedit",
+        &json!({"text": text, "pos": 2, "op": "unwrap"}).to_string(),
+    ));
+    let out = answer["edit"]["text"].as_str().unwrap_or("");
+    assert!(
+        out.contains("אאא") && out.contains("בבב"),
+        "unwrapped heading lost a body: {out:?} ({answer})"
+    );
+}
+
 /// Adding an item to an empty list wrote a leading separator before the first
 /// item: `#רשימה()` became `#רשימה(,\n  פריט[])`, which does not compile.
 #[test]

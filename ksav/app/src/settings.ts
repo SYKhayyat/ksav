@@ -1007,6 +1007,18 @@ export function loadSettings(): Settings {
     const want = expectedShape(key);
     if (want !== null && shapeOf(s[key]) !== want) delete s[key];
   }
+  // `keybindings` is an object only as a whole: a hand-edited or older blob can
+  // put a number (or null) under an action id. Every reader expects a chord
+  // string — `readable` splits it, the keymap normalises it — so one bad entry
+  // threw on every surface that printed a shortcut. Keep the string entries and
+  // drop the rest, the same field-by-field rule the top-level check follows.
+  if (s.keybindings && typeof s.keybindings === "object" && !Array.isArray(s.keybindings)) {
+    const clean: Record<string, string> = {};
+    for (const [id, key] of Object.entries(s.keybindings as Record<string, unknown>)) {
+      if (typeof key === "string") clean[id] = key;
+    }
+    s.keybindings = clean;
+  }
   // `layout` is retired (#434): the pane tree divides the window and `pageView`
   // is the one thing the old value could still mean. A blob that said `"page"`
   // and has no `pageView` of its own keeps that answer once; `"one"` was already

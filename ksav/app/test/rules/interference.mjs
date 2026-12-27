@@ -188,11 +188,20 @@ const LONG = Array.from({ length: 24 }, (_, i) => `פסקה ${i + 1}: ${"מיל�
   const after = await until(() => textOf(page), (t) => t === before);
   record("undo during a compile · the source goes back exactly", after === before, `${JSON.stringify(before.slice(-16))} → ${JSON.stringify(String(after).slice(-16))}`);
 
-  const layoutsAfter = await settled(() => page.evaluate(() => window.__ksavCounters?.().compiles ?? -1));
+  // Poll for the claim, not for two equal readings. The layout is scheduled on a
+  // 250 ms debounce, so two readings taken 150 ms apart can agree on the old
+  // count simply because the timer has not fired yet (measured on run 52081436080:
+  // "3 layouts before the typing, 3 after the undo settled"). What the writer's
+  // expectation is, is that a layout is asked for after the undo; `until` waits
+  // for it and reports whatever was last seen when it never comes.
+  const layoutsAfter = await until(
+    () => page.evaluate(() => window.__ksavCounters?.().compiles ?? -1),
+    (n) => Number(n) > layoutsBefore,
+  );
   record(
     "undo during a compile · a layout is produced for the text left on screen",
     layoutsBefore >= 0 && Number(layoutsAfter) > layoutsBefore,
-    `${layoutsBefore} layouts before the typing, ${layoutsAfter} after the undo settled`,
+    `${layoutsBefore} layouts before the typing, ${layoutsAfter} after the undo`,
   );
 }
 

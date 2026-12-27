@@ -7,7 +7,7 @@
 // syntax tree and keeps it edit by edit. While the TypeScript walk existed it
 // was the oracle — this fixture was what `notes.ts::notesIn` believed about
 // every note in every document in `scan-oracle.json`, and
-// `cargo test --test note_oracle` held the engine to it.
+// `cargo test --test main -- note_oracle::` held the engine to it.
 //
 // The walk is deleted (#443). The `docs` below are **not** recomputed any
 // more: they are the answers it was recorded giving, kept as the oracle the

@@ -716,9 +716,9 @@ export const CHECKS = [
       "into Word by pandoc, and its XML says what the import must give back (#418, #419). " +
       "The reader is the engine's `format` service now (#442), so this needs the release binary too.",
   },
-  // The same for ConTeXt (BACKENDS.md step 8): its own test file, its own
-  // binary, and its own first run, which makes the format (about two minutes in
-  // a fresh cache). The `tex` shell's TeX Live carries the `context` package.
+  // The same for ConTeXt (BACKENDS.md step 8): its tests live in the main test
+  // binary (`context::`), and its own first run makes the format (about two
+  // minutes in a fresh cache). The `tex` shell's TeX Live carries the `context` package.
   {
     id: "engine-context",
     group: "latex",
@@ -727,7 +727,7 @@ export const CHECKS = [
     cwd: "engine",
     needs: { bin: ["lualatex", "context"] },
     env: { KSAV_REQUIRE_TEX: "1" },
-    command: ["cargo", "test", "--test", "context"],
+    command: ["cargo", "test", "--test", "main", "--", "context::"],
     releasable: true,
     why: "The second TeX writer, held to the same rule: a TeX ran what it wrote.",
   },

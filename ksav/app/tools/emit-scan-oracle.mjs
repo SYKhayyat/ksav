@@ -24,7 +24,7 @@
 //   node tools/emit-scan-oracle.mjs          # rewrite the fixture
 //   node tools/emit-scan-oracle.mjs --check  # fail if it is stale
 //
-// `npm test` runs the --check form; `cargo test --test scan_oracle` is the
+// `npm test` runs the --check form; `cargo test --test main -- scan_oracle::` is the
 // oracle itself. The staleness check is what makes the pair work: change
 // `spans.ts` and this file no longer matches, so the regeneration is forced and
 // the next `cargo test` compares the *new* beliefs against Typst.

@@ -151,7 +151,7 @@ SOURCES = [
 # this file decides what a Hebrew mark is any more.
 #
 # The file is committed, so a clone that has never built the engine can still
-# build a lexicon. `cargo test --test facts` fails when it is stale.
+# build a lexicon. `cargo test --test main -- facts::` fails when it is stale.
 FACTS = os.path.join(ENGINE, "facts.gen.json")
 
 

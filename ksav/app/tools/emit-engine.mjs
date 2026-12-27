@@ -40,7 +40,7 @@
 // sliders would have read one number while the page was laid out to another.
 //
 // They come from `engine/facts.gen.json` now, which `engine/src/facts.rs`
-// serialises and `cargo test --test facts` keeps honest — the document defaults,
+// serialises and `cargo test --test main -- facts::` keeps honest — the document defaults,
 // the pairing, both English parameter tables, the prelude's fixed vocabularies,
 // the structural-child table, the container measurement and the names the
 // prelude binds, all read out of the values that own them. **Nothing here opens
@@ -224,7 +224,7 @@ function readParams() {
  * Not read from the prelude's text: whether `#כותרת1` is a container is a fact
  * about `heading()`, and whether `#שער` is one is a fact about `align()` — both
  * inside Typst, neither visible in a `#let` line. `engine/src/containers.rs`
- * asks the compiler for all 136 bindings and `cargo test --test containers`
+ * asks the compiler for all 136 bindings and `cargo test --test main -- containers::`
  * re-asks, so this is a cache of a measurement rather than a fourth list of
  * command names. It crosses in `facts().containers`.
  *

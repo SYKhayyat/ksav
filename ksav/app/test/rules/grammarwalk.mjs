@@ -86,7 +86,7 @@ const REQUIRED_TEX = !!process.env.KSAV_REQUIRE_TEX;
  * The engine's own tables: the command registry (`insert` is the argument shape
  * the palette writes) and `command_support` (what each engine refuses or prints
  * approximately). `facts.gen.json` is generated from the Rust and committed;
- * `cargo test --test facts` fails when it is stale, so this walk and the
+ * `cargo test --test main -- facts::` fails when it is stale, so this walk and the
  * compiler cannot disagree about the grammar by a rename.
  */
 const FACTS = JSON.parse(readFileSync(path.join(KSAV, "engine/facts.gen.json"), "utf8"));

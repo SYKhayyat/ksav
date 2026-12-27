@@ -6,8 +6,8 @@
 //! `fixtures/latex/model-document.tex`, and
 //!
 //! ```text
-//! cargo test --test latex                  # is it current?
-//! KSAV_BLESS=1 cargo test --test latex     # make it current
+//! cargo test --test main -- latex::                  # is it current?
+//! KSAV_BLESS=1 cargo test --test main -- latex::     # make it current
 //! ```
 //!
 //! The builds need a TeX Live with every package `tex::PACKAGES` names. Where
@@ -131,7 +131,7 @@ fn the_written_latex_is_the_golden_file() {
     assert!(
         have == wanted,
         "{} is not what the LaTeX writer writes; \
-         run `KSAV_BLESS=1 cargo test --test latex` and read the diff",
+         run `KSAV_BLESS=1 cargo test --test main -- latex::` and read the diff",
         path.display(),
     );
 }

@@ -14,7 +14,7 @@
 //!
 //! ```text
 //! cargo run --example emit-svg-vocabulary      # rewrite the fixture
-//! cargo test --test svg_output                 # fail if it is stale
+//! cargo test --test main -- svg_output::                 # fail if it is stale
 //! cd ../app && npm run fixtures                 # then the client's copy
 //! ```
 //!

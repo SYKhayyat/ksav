@@ -8,7 +8,7 @@
 //! Typst decides it, and the answer changes with Typst.
 //
 //!   cargo run --example emit-svg-vocabulary      # rewrite the fixture
-//!   cargo test --test svg_output                 # fail if it is stale
+//!   cargo test --test main -- svg_output::                 # fail if it is stale
 //!
 //! Then regenerate the client's copy of the list:
 //!

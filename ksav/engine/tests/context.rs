@@ -5,8 +5,8 @@
 //! `fixtures/context/model-document.tex`:
 //!
 //! ```text
-//! cargo test --test context                  # is it current?
-//! KSAV_BLESS=1 cargo test --test context     # make it current
+//! cargo test --test main -- context::                  # is it current?
+//! KSAV_BLESS=1 cargo test --test main -- context::     # make it current
 //! ```
 //!
 //! The builds need a TeX Live with ConTeXt beside `lualatex`. Where there is
@@ -137,7 +137,7 @@ fn the_written_context_is_the_golden_file() {
     assert!(
         have == wanted,
         "{} is not what the ConTeXt writer writes; \
-         run `KSAV_BLESS=1 cargo test --test context` and read the diff",
+         run `KSAV_BLESS=1 cargo test --test main -- context::` and read the diff",
         path.display(),
     );
 }

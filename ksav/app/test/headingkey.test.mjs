@@ -22,7 +22,7 @@ export async function run() {
   // applied. Stubbed for this test, as `caretfollow` and `editgate` do.
   const hadWindow = globalThis.window;
   const hadFrame = globalThis.requestAnimationFrame;
-  globalThis.window = { setTimeout: () => 0 };
+  globalThis.window = { setTimeout: () => 0, clearTimeout: () => {} };
   globalThis.requestAnimationFrame = () => 0;
   const doc = "#כותרת2[א]\nגוף\n";
   const pos = doc.indexOf("א");

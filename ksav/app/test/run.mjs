@@ -17,6 +17,7 @@ import { staleOutputs } from "../tools/generated.mjs";
 import { publicRoot } from "../tools/publicroot.mjs";
 import { engineInBundle, skips } from "./pageserve.mjs";
 import { engineBinary } from "./rules/engine.mjs";
+import { restoreStubs } from "./fakeedits.mjs";
 
 // The stylesheets reference fonts and icons root-absolute (`/fonts/…`), which
 // Vite resolves against `public/`. esbuild resolves it against the filesystem
@@ -254,6 +255,10 @@ for (const f of files) {
   } catch (e) {
     threw = e;
     thrown.push(f);
+  } finally {
+    // A file that threw while a stub was installed must not hand its stand-in
+    // to the next file (#547).
+    restoreStubs();
   }
   const after = counts();
   const failed = after.fail - before.fail + (threw ? 1 : 0);

@@ -182,7 +182,19 @@ const LONG = Array.from({ length: 24 }, (_, i) => `פסקה ${i + 1}: ${"מיל�
   const before = await textOf(page);
   const layoutsBefore = await page.evaluate(() => window.__ksavCounters?.().compiles ?? -1);
 
-  await page.keyboard.type("שורה שנוספה ואחר כך בוטלה");
+  // `showPreview` clicks buttons, and a button keeps the focus: the next keystroke
+  // went nowhere, the document never held the typing, and the undo took back the
+  // fence's *setup* instead of the typing (measured locally: `before` → the stored
+  // copy the previous scenario had saved). Put the caret back in the editor, the
+  // way scenario 3 does before it types.
+  await page.evaluate(() =>
+    (document.querySelector(".cm-editor.cm-focused .cm-content") ?? document.querySelector("[data-pane] .cm-content")).cmView.rootView.view.focus(),
+  );
+  const TYPED = "שורה שנוספה ואחר כך בוטלה";
+  await page.keyboard.type(TYPED);
+  // Wait for the typing to land before the undo, so what the undo is measured
+  // against is the typing and not a keystroke still on its way.
+  await until(() => textOf(page), (t) => String(t).includes(TYPED));
   await page.waitForTimeout(120);
   await page.keyboard.press("Control+z");
   const after = await until(() => textOf(page), (t) => t === before);

@@ -179,7 +179,29 @@ process.env.KSAV_HEAVY_WAIT_MS ??= String(25 * 60_000);
 
 const silent = [];
 
+// #495: a runner that dies must say which file it was in. On Windows the
+// process occasionally vanished with exit 127 and no summary, leaving the last
+// printed result as the only clue — which named the *previous* file. Each file
+// is announced before it starts and a non-zero exit while one is running is
+// reported with its name, so a silent death still names the file that was
+// under test.
+let running = null;
+let finished = false;
+process.on("exit", (code) => {
+  if (!finished && running) {
+    console.log(`\n✗ the test runner stopped while in ${running} (exit ${code})`);
+  }
+});
+for (const sig of ["SIGINT", "SIGTERM"]) {
+  process.on(sig, () => {
+    if (running) console.log(`\n✗ the test runner was interrupted while in ${running} (${sig})`);
+    process.exit(1);
+  });
+}
+
 for (const f of files) {
+  running = f;
+  console.log(`▶ ${f}`);
   const mod = await import(pathToFileURL(path.join(HERE, f)).href);
   if (typeof mod.run !== "function") {
     console.log(`FAIL ${f} exports no run()`);
@@ -218,6 +240,8 @@ for (const f of files) {
   );
   if (threw) console.log(`  threw: ${threw?.stack ?? threw}`);
 }
+running = null;
+finished = true;
 
 const { pass, fail } = counts();
 const broke = thrown.length;

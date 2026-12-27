@@ -168,6 +168,13 @@ jobs:
         env:
           CARGO_PROFILE_RELEASE_LTO: "false"
           CARGO_PROFILE_BENCH_LTO: "false"
+          # This job builds the wire-the-engine-away bundle and no server, so the
+          # six browser files that need the ribbon or the Org parser cannot open
+          # a window here (#248). They are named in the run's skip summary and
+          # not failed; the `browser engine` job runs the same suite with the
+          # engine in the bundle, which is where they are measured. Anywhere else
+          # a skip fails `test/run.mjs` (#535).
+          KSAV_ALLOW_SKIPS: "1"
         run: node tools/gate.mjs editor --without=editor-mutants --require
 
   # The fences, shown red on demand (#371), in four legs.

@@ -7,6 +7,7 @@
 // exists, so adding a test is adding a file.
 
 import { build } from "esbuild";
+import { spawn } from "node:child_process";
 import { readdir, rm, readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import path from "node:path";
@@ -14,7 +15,8 @@ import { buildableModules } from "./modules.mjs";
 import { APP, TEST as HERE, SRC, TMP_TEST as OUT } from "../tools/paths.mjs";
 import { staleOutputs } from "../tools/generated.mjs";
 import { publicRoot } from "../tools/publicroot.mjs";
-import { engineInBundle } from "./pageserve.mjs";
+import { engineInBundle, skips } from "./pageserve.mjs";
+import { engineBinary } from "./rules/engine.mjs";
 
 // The stylesheets reference fonts and icons root-absolute (`/fonts/…`), which
 // Vite resolves against `public/`. esbuild resolves it against the filesystem
@@ -179,6 +181,51 @@ process.env.KSAV_HEAVY_WAIT_MS ??= String(25 * 60_000);
 
 const silent = [];
 
+// The engine, when one is built and none was named (#535).
+//
+// `node test/run.mjs` without `KSAV_ENGINE_URL` reported success while the
+// engine-backed files skipped: a regression that failed eight of the edit
+// suite's checks passed the local gate and was only seen in CI. A built release
+// binary is enough to start one, so the run starts it here and points the
+// suites at it. No binary is not a reason to pass quietly — the skip count is
+// reported below and fails the run unless `KSAV_ALLOW_SKIPS=1` says this run
+// legitimately cannot open those windows (the wire-bundle CI job does).
+let engine = null;
+// The wasm bundle carries its own engine, so nothing has to be started for it.
+if (!process.env.KSAV_ENGINE_URL && !engineInBundle()) {
+  const bin = engineBinary();
+  if (bin) {
+    const port = 8000 + (process.pid % 900);
+    const url = `http://127.0.0.1:${port}`;
+    const child = spawn(bin, ["serve", `127.0.0.1:${port}`], { stdio: "ignore" });
+    for (let i = 0; i < 240; i += 1) {
+      try {
+        const r = await fetch(`${url}/commands`, { signal: AbortSignal.timeout(1000) });
+        if (r.ok) {
+          engine = { child, url };
+          break;
+        }
+      } catch {
+        /* the server has not bound its port yet */
+      }
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    if (engine) {
+      process.env.KSAV_ENGINE_URL = url;
+      process.env.KSAV_SCAN_URL ??= url;
+      console.log(`engine: started ${bin} at ${url}`);
+    } else {
+      child.kill();
+      console.log(`engine: ${bin} did not answer on ${url} — engine-backed suites will be reported as skipped`);
+    }
+  } else {
+    console.log("engine: no release binary built (engine/target/release/ksav) — engine-backed suites will be reported as skipped");
+  }
+}
+
+/** Suites that returned without opening their window: file -> reason. */
+const skipped = new Map();
+
 for (const f of files) {
   const mod = await import(pathToFileURL(path.join(HERE, f)).href);
   if (typeof mod.run !== "function") {
@@ -186,6 +233,7 @@ for (const f of files) {
     process.exit(1);
   }
   const before = counts();
+  const skippedBefore = skips.length;
   await resetStorage();
   // Contained.
   //
@@ -211,6 +259,7 @@ for (const f of files) {
   const failed = after.fail - before.fail + (threw ? 1 : 0);
   const said = after.pass - before.pass + (after.fail - before.fail);
   if (!threw && said === 0) silent.push(f);
+  if (skips.length > skippedBefore) skipped.set(f, skips[skips.length - 1]);
   console.log(
     `${failed || (!threw && said === 0) ? "✗" : "✓"} ${f.padEnd(24)} ${after.pass - before.pass} passed` +
       (failed ? `, ${failed} FAILED` : "") +
@@ -247,4 +296,25 @@ if (FILTER.length) {
   console.log(`(filtered to ${FILTER.join(" ")} — the documentation fence needs a full run)`);
 }
 
-process.exit(fail || broke || silent.length ? 1 : 0);
+// Skips are counted and named, never a silent green (#535). A run that opened
+// no window for three suites has not measured them, and saying so is the
+// difference between a local pass and a local pass that means something.
+const allowSkips = process.env.KSAV_ALLOW_SKIPS === "1";
+// The suite that skipped because its engine was not there is the one #535 is
+// about: a wire bundle with nothing serving it. A missing dist/ or a missing
+// browser is a machine fact and stays loud without turning a filtered run red.
+const engineSkips = [...skipped].filter(([, why]) => /engine|wire|serving/iu.test(why));
+if (skipped.size) {
+  console.log(`\n${engineSkips.length && !allowSkips ? "✗" : "–"} ${skipped.size} suite(s) skipped and measured nothing:`);
+  for (const [file, why] of skipped) console.log(`  ${file}: ${why}`);
+  if (engineSkips.length && !allowSkips) {
+    console.log(
+      "  A skip is not a pass. Build the engine (engine/target/release/ksav) or point\n" +
+        "  KSAV_ENGINE_URL at a running `ksav serve`; a job that legitimately cannot open\n" +
+        "  these windows sets KSAV_ALLOW_SKIPS=1.",
+    );
+  }
+}
+
+engine?.child.kill();
+process.exit(fail || broke || silent.length || (engineSkips.length && !allowSkips) ? 1 : 0);

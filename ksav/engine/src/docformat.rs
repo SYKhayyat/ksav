@@ -2342,6 +2342,19 @@ fn from_org(text: &str) -> Value {
     let mut i = 0usize;
     while i < lines.len() {
         if let Some((label, first)) = def_line(&lines[i]) {
+            // A bare `[fn:1]` line with nothing after the marker and no
+            // indented continuation is a reference, not an empty definition.
+            // The Org writer emits this shape for a multi-line note that
+            // stands at the start of a line (the definition follows at the
+            // foot); reading it as a definition swallowed the paragraph that
+            // followed and discarded the real definition below.
+            let continuation = lines
+                .get(i + 1)
+                .is_some_and(|l| l.starts_with("  ") && !l.trim().is_empty());
+            if first.is_empty() && !continuation {
+                i += 1;
+                continue;
+            }
             let mut body = vec![first];
             let mut blanks = 0usize;
             let mut j = i + 1;
@@ -4002,6 +4015,25 @@ mod tests {
         assert!(!out.contains("[fn::"), "{out}");
         assert_eq!(out.matches("שורה ראשונה").count(), 1, "{out}");
         assert!(out.contains("[fn:1] שורה ראשונה"), "{out}");
+    }
+
+    /// A multi-line note that stands at the start of a line is written as a
+    /// numbered `[fn:1]` reference there with its definition at the foot. The
+    /// reader took that bare reference line for an empty definition and ate
+    /// the paragraph after it, losing the body and the real definition.
+    #[test]
+    fn a_multiline_note_at_line_start_round_trips_through_org() {
+        let source = "#הערה[ערה\nממשיכה]\n\nגוף\n";
+        let org = convert("ksav", "org", source)["text"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let back = convert("org", "ksav", &org);
+        let body = back["body"].as_str().unwrap();
+        assert!(body.contains("ערה"), "{body}");
+        assert!(body.contains("ממשיכה"), "{body}");
+        assert!(body.contains("גוף"), "{body}");
+        assert_eq!(body.matches("#הערה[ערה ממשיכה]").count(), 1, "{body}");
     }
 
     /// A multi-line Org note at the start of a line is still a definition, so

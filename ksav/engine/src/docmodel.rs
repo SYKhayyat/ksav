@@ -39,6 +39,7 @@ fn byte_to_utf16(text: &str, byte: usize) -> usize {
     if text.is_ascii() {
         return at;
     }
+    crate::work::add_offset_bytes(at);
     text[..at].chars().map(char::len_utf16).sum()
 }
 

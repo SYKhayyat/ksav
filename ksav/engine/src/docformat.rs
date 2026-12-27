@@ -762,6 +762,37 @@ fn expand<'a>(
     }
     String::new()
 }
+/// Whether the text written so far ends in a blank line start: every byte
+/// since its last newline is a space or a tab. Reads back from the end and
+/// stops at the first other byte, so a character after ordinary prose costs
+/// one byte and not the length of the line. The bytes it reads are counted,
+/// so the export's scaling test can tell a long line's linear cost from the
+/// quadratic one of rescanning the whole line per character.
+fn line_is_blank(out: &str) -> bool {
+    let mut read = 0usize;
+    let mut blank = true;
+    for b in out.bytes().rev() {
+        read += 1;
+        if b == b'\n' {
+            break;
+        }
+        if b != b' ' && b != b'\t' {
+            blank = false;
+            break;
+        }
+    }
+    crate::work::add_line_bytes(read);
+    blank
+}
+
+/// The text of the line written so far, read back to its last newline, and
+/// the bytes that read cost.
+fn line_head_of(out: &str) -> &str {
+    let head = out.rsplit('\n').next().unwrap_or("");
+    crate::work::add_line_bytes(head.len());
+    head
+}
+
 fn line_start_of(newlines: &[usize], from: usize) -> usize {
     let i = newlines.partition_point(|&n| n < from);
     if i == 0 {
@@ -996,23 +1027,13 @@ impl<'a> Walk<'a> {
         // character: a single long line (a pasted chapter, a sefer written
         // without paragraph breaks) made the export quadratic in its own
         // length. The first non-blank byte from the end answers `line_start`.
-        let mut line_start = true;
-        for b in out.bytes().rev() {
-            if b == b'\n' {
-                break;
-            }
-            if b != b' ' && b != b'\t' {
-                line_start = false;
-                break;
-            }
-        }
+        let line_start = line_is_blank(out);
         // A numbered list is recognised by the `.` or `)` after the digits;
         // escaping the digits instead would put a backslash before an ordinary
         // number in both Markdown and Org. Only those two characters need the
         // whole line head.
         let numbered = (ch == '.' || ch == ')') && {
-            let line_head = out.rsplit('\n').next().unwrap_or("");
-            let head = line_head.trim_start_matches([' ', '\t']);
+            let head = line_head_of(out).trim_start_matches([' ', '\t']);
             !head.is_empty()
                 && head.chars().all(|c| c.is_ascii_digit())
                 && self.text[at + ch.len_utf8()..]

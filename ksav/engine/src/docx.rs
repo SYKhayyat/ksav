@@ -1223,9 +1223,28 @@ fn convert_table(tbl: &Node, notes: &Notes, styles: &Styles) -> String {
     if rows.is_empty() {
         return String::new();
     }
+    // A merged cell occupies more than one grid column (`w:gridSpan`), and the
+    // `.docx` writer emits one for every merged Ksav cell. Counting `w:tc`
+    // elements instead of their spans made the next row's cells slide left
+    // into the merged cell's row.
+    let span_of = |tc: &Node| -> usize {
+        kids(tc, "w:tcPr")
+            .into_iter()
+            .flat_map(|pr| kids(pr, "w:gridSpan"))
+            .next()
+            .and_then(|span| span.attr("w:val"))
+            .and_then(|v| v.parse::<usize>().ok())
+            .filter(|n| *n >= 1)
+            .unwrap_or(1)
+    };
     let columns = rows
         .iter()
-        .map(|r| kids(r, "w:tc").len())
+        .map(|r| {
+            kids(r, "w:tc")
+                .into_iter()
+                .map(|tc| span_of(tc))
+                .sum::<usize>()
+        })
         .max()
         .unwrap_or(0);
     let mut cells: Vec<String> = Vec::new();
@@ -1234,32 +1253,43 @@ fn convert_table(tbl: &Node, notes: &Notes, styles: &Styles) -> String {
         let row_header = kids(row, "w:trPr")
             .into_iter()
             .any(|tr| kids(tr, "w:tblHeader").into_iter().next().is_some());
-        for i in 0..columns {
-            let (text, header) = match tcs.get(i) {
-                Some(tc) => {
-                    // A cell may hold paragraphs and a nested table. Only the
-                    // direct `w:p` children were read, so a nested table's
-                    // text vanished without a word in `dropped`.
-                    let mut pieces: Vec<String> = Vec::new();
-                    for child in &tc.children {
-                        let Child::Node(n) = child else { continue };
-                        let piece = if n.tag == "w:p" {
-                            paragraph_text(n, notes, styles)
-                        } else if n.tag == "w:tbl" {
-                            convert_table(n, notes, styles)
-                        } else {
-                            String::new()
-                        };
-                        if !piece.trim().is_empty() {
-                            pieces.push(piece);
-                        }
-                    }
-                    (pieces.join(" "), row_header || cell_is_header(tc))
+        let mut placed = 0usize;
+        for tc in &tcs {
+            let span = span_of(tc).min(columns.saturating_sub(placed).max(1));
+            let header = row_header || cell_is_header(tc);
+            // A cell may hold paragraphs and a nested table. Only the
+            // direct `w:p` children were read, so a nested table's
+            // text vanished without a word in `dropped`.
+            let mut pieces: Vec<String> = Vec::new();
+            for child in &tc.children {
+                let Child::Node(n) = child else { continue };
+                let piece = if n.tag == "w:p" {
+                    paragraph_text(n, notes, styles)
+                } else if n.tag == "w:tbl" {
+                    convert_table(n, notes, styles)
+                } else {
+                    String::new()
+                };
+                if !piece.trim().is_empty() {
+                    pieces.push(piece);
                 }
-                None => (String::new(), row_header),
-            };
+            }
+            let text = pieces.join(" ");
             let command = if header { "כותרת_תא" } else { "תא" };
             cells.push(format!("{command}[{text}]"));
+            placed += span;
+            for _ in 1..span {
+                cells.push(format!("{command}[]"));
+            }
+        }
+        while placed < columns {
+            let command = if row_header {
+                "כותרת_תא"
+            } else {
+                "תא"
+            };
+            cells.push(format!("{command}[]"));
+            placed += 1;
         }
     }
     let mut lines: Vec<String> = Vec::new();
@@ -2138,6 +2168,40 @@ pub(crate) mod tests {
         let out = convert(&doc(&tbl)).body;
         assert!(out.contains("#טבלה(עמודות: 2"), "{out}");
         assert_eq!(out.matches("תא[").count(), 4, "{out}");
+    }
+
+    /// A merged cell spans more than one column. Counting `w:tc` elements
+    /// instead of their `w:gridSpan` made the next row's first cell slide into
+    /// the merged cell's row, moving every later cell one column left.
+    #[test]
+    fn a_merged_cell_keeps_its_columns_and_the_next_row_lines_up() {
+        let cell = |t: &str| format!("<w:tc><w:p><w:r><w:t>{t}</w:t></w:r></w:p></w:tc>");
+        let merged = |t: &str| {
+            format!(
+                "<w:tc><w:tcPr><w:gridSpan w:val=\"2\"/></w:tcPr>                 <w:p><w:r><w:t>{t}</w:t></w:r></w:p></w:tc>"
+            )
+        };
+        let tbl = format!(
+            "<w:tbl><w:tr>{}</w:tr><w:tr>{}{}</w:tr></w:tbl>",
+            merged("א"),
+            cell("ב"),
+            cell("ג")
+        );
+        let out = convert(&doc(&tbl)).body;
+        assert!(out.contains("עמודות: 2"), "{out}");
+        let rows: Vec<&str> = out.lines().filter(|l| l.contains("תא[")).collect();
+        assert_eq!(rows.len(), 2, "{out}");
+        assert!(
+            rows[0].contains("תא[א]") && rows[0].contains("תא[]"),
+            "{out}"
+        );
+        assert!(rows[0].find("תא[א]") < rows[0].find("תא[]"), "{out}");
+        assert!(!rows[0].contains("ב"), "{out}");
+        assert!(
+            rows[1].contains("תא[ב]") && rows[1].contains("תא[ג]"),
+            "{out}"
+        );
+        assert!(rows[1].find("תא[ב]") < rows[1].find("תא[ג]"), "{out}");
     }
 
     #[test]

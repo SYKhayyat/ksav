@@ -1062,6 +1062,28 @@ fn an_indent_block_keeps_its_words_in_html_export() {
 }
 
 #[test]
+fn a_channel_note_body_reaches_the_html_export() {
+    // A note routed to a declared channel goes through `_ap_note`, which keeps
+    // its body in `box(place(hide(body)))` for the paged band. Typst's HTML
+    // backend ignores `place`, so the marker printed and the note's words
+    // left the export with nothing said.
+    let doc = "#ערוץ(\"פירוש\", מיקום: \"רגל\")\n\nטקסט#הערה(ערוץ: \"פירוש\")[גוף הפירוש] סוף.";
+    let (html, warnings) =
+        ksav_engine::compile_html(doc, &DocConfig::default(), &Assets::default())
+            .unwrap_or_else(|d| panic!("html export failed: {d:?}"));
+    assert!(
+        html.contains("גוף הפירוש"),
+        "the channel note's body is lost: {html}"
+    );
+    assert!(
+        !warnings
+            .iter()
+            .any(|d| d.message.contains("place was ignored")),
+        "the export still reports place as ignored: {warnings:?}"
+    );
+}
+
+#[test]
 fn a_deferred_note_body_reaches_the_html_export() {
     // `#גופי_הערות[…]` holds the definitions of the notes whose bodies are
     // written at the end of the document, and it is `place(block(height: 0pt,

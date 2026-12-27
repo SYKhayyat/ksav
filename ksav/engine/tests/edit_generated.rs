@@ -8,8 +8,8 @@
 //!
 //! Deterministic: the seed is the index in the grid and every failure prints the
 //! document, the mutation and the request, so a finding rebuilds its own input.
-//! `KSAV_EDIT_FUZZ` widens the grid (default 48 mutations, one service call per
-//! editing service and one export each).
+//! The grid is every mutation of every base document, with one service call per
+//! editing service and one export each.
 
 use std::panic::AssertUnwindSafe;
 
@@ -251,10 +251,7 @@ fn check_edit(service: &str, op: &str, request: &Value, id: &str, before: &str) 
 /// document, and the three office exports plus format round-trips answer too.
 #[test]
 fn mutated_documents_through_the_editing_services_are_verdicts() {
-    let count = std::env::var("KSAV_EDIT_FUZZ")
-        .ok()
-        .and_then(|v| v.parse::<usize>().ok())
-        .unwrap_or(BASE.len() * MUTATIONS.len());
+    let count = BASE.len() * MUTATIONS.len();
     let mut checked = 0usize;
     let mut exports = 0usize;
     for seed in 0..count {

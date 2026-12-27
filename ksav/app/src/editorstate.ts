@@ -149,13 +149,27 @@ export function buildExtensions(writer: boolean, deps: StateDeps): Extension[] {
       // the blank line and the caret are the engine's answer (`commandedit
       // fold-closer`): applied only while the document is still the one the
       // question was asked about, so a fast typist is never edited under.
+      //
+      // The question is about the document **with the typed brace in it**: the
+      // engine reads the line the `{` closes and refuses unless it is exactly
+      // `//{`, so asking about the text from before the keystroke saw `//` and
+      // answered `null` every time — the closer was never written.
+      const withBrace = doc.slice(0, from) + "{" + doc.slice(from);
+      // Claim the keystroke and write the brace ourselves. Returning `false`
+      // let `closeBrackets` see the `{` and answer it with `}`, which prints —
+      // the very thing this handler exists to prevent.
+      view.dispatch({
+        changes: { from, insert: "{" },
+        selection: { anchor: from + 1 },
+        userEvent: "input.type",
+      });
       const end = beginEdit();
-      void commandEdit(doc, "fold-closer", { from, to, pos: from })
+      void commandEdit(withBrace, "fold-closer", { from: from + 1, to: from + 1, pos: from + 1 })
         .then((answer) => {
           const edit = answer.edit;
           if (!edit || !("insert" in edit) || typeof edit.insert !== "string") return;
           const here = docTextOf(view.state.doc);
-          if (here !== doc.slice(0, from) + "{" + doc.slice(from)) return;
+          if (here !== withBrace) return;
           view.dispatch({
             changes: { from: from + 1, insert: edit.insert },
             selection: { anchor: edit.caret },
@@ -164,7 +178,7 @@ export function buildExtensions(writer: boolean, deps: StateDeps): Extension[] {
         })
         .catch((e: unknown) => console.warn("ksav: the fold closer did not answer", e))
         .finally(end);
-      return false;
+      return true;
     }),
     closeBrackets(),
     // What it is allowed to close: two switches, in a compartment because they

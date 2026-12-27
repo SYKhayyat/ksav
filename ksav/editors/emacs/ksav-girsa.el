@@ -211,7 +211,11 @@ A citation whose place upstream re-segmented is reported separately: the
 document holds a name that resolves only because a redirect row exists on this
 machine, against this shelf, and a document is a file somebody emails."
   (interactive)
-  (let* ((answer (ksav-ask "refresh" `((markup . ,(buffer-string)))))
+  (let* ((answer (ksav-ask "refresh"
+                          `((markup . ,(save-restriction
+                                         (widen)
+                                         (buffer-substring-no-properties
+                                          (point-min) (point-max)))))))
          (quotes (alist-get 'quotes answer))
          (moved (alist-get 'moved answer))
          (retargeted (alist-get 'retargeted answer))

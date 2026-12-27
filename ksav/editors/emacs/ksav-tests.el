@@ -815,6 +815,30 @@ unless told otherwise."
         (ksav-places))
       (should (= 3 (alist-get 'line sent))))))
 
+(ert-deftest ksav-spell-and-refresh-read-the-whole-document-when-narrowed ()
+  "Checking spelling or refreshing sources on a narrowed buffer checks it all.
+`buffer-string' respects the visible region, as `ksav-narrow-to-notes' makes
+it, so both sent only the notes."
+  (let ((spelled nil)
+        (refreshed nil))
+    (with-temp-buffer
+      (ksav-mode)
+      (insert "א\nשגוי\nג\n")
+      (narrow-to-region (save-excursion (goto-char (point-min)) (forward-line) (point))
+                        (save-excursion (goto-char (point-max)) (forward-line -1) (point)))
+      (cl-letf (((symbol-function 'ksav-call)
+                 (lambda (_service payload)
+                   (setq spelled (alist-get 'text payload))
+                   '((ok . t) (misspellings . nil))))
+                ((symbol-function 'ksav-ask)
+                 (lambda (_service payload)
+                   (setq refreshed (alist-get 'markup payload))
+                   '((ok . t) (quotes . nil)))))
+        (ksav-spell-buffer)
+        (ksav-refresh-sources)))
+    (should (equal spelled "א\nשגוי\nג\n"))
+    (should (equal refreshed "א\nשגוי\nג\n"))))
+
 (ert-deftest ksav-format-to-says-what-the-conversion-could-not-keep ()
   "The engine's export warnings are shown, not swallowed.
 The format answer carries `warnings' (feature and detail), while the client

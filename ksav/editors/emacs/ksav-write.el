@@ -227,7 +227,12 @@ through rather than as overlays, because the engine checks the *text* and this
 buffer holds markup — a command name is not a misspelling, and pretending the
 two coordinate systems are one would underline half of every document."
   (interactive)
-  (let* ((answer (ksav-call "spell" `((text . ,(buffer-string)) (user_words . ""))))
+  (let* ((answer (ksav-call "spell"
+                            `((text . ,(save-restriction
+                                         (widen)
+                                         (buffer-substring-no-properties
+                                          (point-min) (point-max))))
+                              (user_words . ""))))
          (refused (ksav--refused answer))
          (words (alist-get 'misspellings answer)))
     (cond

@@ -491,7 +491,11 @@ export async function run() {
     // settings.
     ok(
       "the find action still opens the editor's own panel under the default",
-      /function startFind\([\s\S]{0,300}=== "source"\) return openSearchPanel\(view\)/.test(MAIN),
+      /function startFind\([\s\S]{0,300}=== "source"\)\s*\{[\s\S]{0,200}return openSearchPanel\(view\)/.test(MAIN),
+    );
+    ok(
+      "...after applying the writer's case preference to the panel's query",
+      /function startFind\([\s\S]{0,300}=== "source"\)\s*\{[\s\S]{0,200}applySearchDefaults\(view\)[\s\S]{0,80}openSearchPanel\(view\)/.test(MAIN),
     );
     ok("...and the drawer under the other two", /function startFind\([\s\S]{0,400}openPanel\("find-drawer"\)/.test(MAIN));
   }

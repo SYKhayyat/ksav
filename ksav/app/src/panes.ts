@@ -740,7 +740,14 @@ export function validTree(raw: unknown): PaneNode | null {
     if (x.kind === "split") {
       return (
         (x.dir === "row" || x.dir === "col") &&
+        // A split with no finite share inside (0, 1) cannot be drawn: zero or
+        // one hides one of the two boxes, and a fraction past either edge
+        // puts a box off the window. A hand-edited or older layout can hold
+        // one, and accepting it would silently lose a pane.
         typeof x.frac === "number" &&
+        Number.isFinite(x.frac) &&
+        x.frac > 0 &&
+        x.frac < 1 &&
         ok(x.a, depth + 1) &&
         ok(x.b, depth + 1)
       );

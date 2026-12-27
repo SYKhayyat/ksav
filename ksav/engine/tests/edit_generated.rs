@@ -125,14 +125,6 @@ fn mutate(kind: &str, text: &str, rng: &mut Rng) -> String {
     }
 }
 
-/// UTF-16 offset of a byte position.
-fn u16_of(text: &str, byte: usize) -> usize {
-    text[..byte.min(text.len())]
-        .chars()
-        .map(char::len_utf16)
-        .sum()
-}
-
 fn call(service: &str, request: &Value) -> Value {
     let raw = services::call(service, &request.to_string());
     serde_json::from_str(&raw)
@@ -251,7 +243,6 @@ fn mutated_documents_through_the_editing_services_are_verdicts() {
         .and_then(|v| v.parse::<usize>().ok())
         .unwrap_or(BASE.len() * MUTATIONS.len());
     let mut checked = 0usize;
-    let mut edits = 0usize;
     let mut exports = 0usize;
     for seed in 0..count {
         let (name, base) = BASE[seed % BASE.len()];
@@ -263,8 +254,7 @@ fn mutated_documents_through_the_editing_services_are_verdicts() {
         // Anywhere in the text, and every so often exactly inside a surrogate
         // pair / one past the end: the editor can send any number.
         let raw_pos = rng.upto(len16 + 2);
-        let pos = raw_pos.min(len16).max(0);
-        let from = pos.min(len16);
+        let pos = raw_pos.min(len16);
         let to = (pos + rng.upto(4)).min(len16);
 
         // Every service call is caught: a panic is a finding.
@@ -358,7 +348,6 @@ fn mutated_documents_through_the_editing_services_are_verdicts() {
             );
             exports += 1;
         }
-        edits += 1;
         checked += 1;
     }
     assert!(checked >= 10, "the grid shrank to {checked}");

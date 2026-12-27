@@ -443,12 +443,17 @@ function whyNot(): string {
   return t(runtime.commandsReg.length ? "whyNot.registry" : "whyNot.loading");
 }
 
-/** Unwrap a heading into prose — the engine's answer, applied when it lands. */
-async function unwrapToProse(doc: string, h: heads.HeadingInfo): Promise<void> {
+/** Unwrap the heading at `pos` into prose — the engine's answer, applied when it lands. */
+async function unwrapToProse(doc: string, pos: number): Promise<void> {
   // The gate stays open until the answer has been applied: the heading call
   // returns the edit, it does not put it in the document.
   const end = beginEdit();
   try {
+    // The rows are awaited, not read off the shelf: the paragraph-style box is
+    // pressed once, and a frame whose prefetch is still out used to read "no
+    // heading here" and refuse silently on a line that was one (#534).
+    const h = heads.headingAt(doc, pos, await heads.headingsNow(doc));
+    if (!h) return;
     const e = await heads.unwrapHeading(doc, h);
     if (!e) return;
     runtime.editDoc(e.text, e.caret);
@@ -480,13 +485,11 @@ function applyParagraphStyle(value: string) {
       chromeWiring().unwrapCustomStyle(own.name);
       return;
     }
-    const h = heads.headingAt(doc, pos);
-    if (!h) return;
     // Null for a heading whose level the prelude fixes (`#סימן`): unwrapping
     // one would drop its number, which is the writer's text. The rule is the
     // engine's `headingedit unwrap` now (#444), so the answer arrives a frame
     // after the press.
-    voidAction("general", () => unwrapToProse(doc, h));
+    voidAction("general", () => unwrapToProse(doc, pos));
     return;
   }
   const action = structure.actionById(`heading.level${want}`);

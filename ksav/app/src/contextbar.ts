@@ -12,7 +12,6 @@ import * as runtime from "./runtime";
 import { dismissForeignHydra } from "./hydra";
 import * as chrome from "./ribbon";
 import * as structure from "./structure";
-import { canAddContents, headings } from "./headings";
 import * as styles from "./styles";
 import { listEdit, onEditAnswer, remembered } from "./edits";
 import type { ListEditAnswer } from "./api";
@@ -87,20 +86,13 @@ let contextTimer: ReturnType<typeof setTimeout> | undefined;
 
 export function updateContextBar() {
   if (typeof window === "undefined") return;
-  // Ask for the heading rows as soon as the text changes, not a quiet beat
-  // later: every synchronous reader of them — the paragraph-style box, the
-  // context strip and narrowing a pane to its section — answers conservatively
-  // until that answer lands, and an action pressed in that window was refused
-  // for a section that was there.
-  //
-  // The contents question is asked here for the same reason: the menu row for a
-  // table of contents reads it synchronously, and its conservative answer is
-  // "the document already has one", so a menu opened before the engine answered
-  // greyed the row out on a document that had none.
+  // The heading rows and the contents question are asked on the quiet beat by
+  // the readers that draw from them, never here on every letter: a whole
+  // document request per keystroke is not a price a prefetch may charge. An
+  // action that cannot wait for the quiet beat awaits the answer itself
+  // (`headingsNow`, `runStructureActionOnce`) instead of refusing silently.
   if (runtime.view) {
     const doc = docTextOf(runtime.view.state.doc);
-    headings(doc);
-    canAddContents(doc);
     dropStaleContextBar(doc, runtime.view.state?.selection?.main?.head ?? 0);
   }
   if (contextTimer !== undefined) return;

@@ -141,3 +141,29 @@ fn many_tables_do_not_cost_tables_times_the_document() {
     });
     assert_linear("many tables", 250, 1_000, small_time, large_time);
 }
+
+fn many_marks(marks: usize) -> String {
+    let mut s = String::new();
+    for i in 0..marks {
+        s.push_str(&format!("#ציון(\"מקור {i}\") "));
+    }
+    s
+}
+
+#[test]
+fn marks_scales_with_the_marks_not_their_square() {
+    let _quiet = crate::timing_lock();
+    let small = many_marks(600);
+    let large = many_marks(2_400);
+    let small_time = fastest(3, || {
+        let answer = call("marks", json!({ "text": small }));
+        assert_eq!(answer["ok"], true, "{answer}");
+        assert_eq!(answer["marks"].as_array().map(Vec::len), Some(600));
+    });
+    let large_time = fastest(3, || {
+        let answer = call("marks", json!({ "text": large }));
+        assert_eq!(answer["ok"], true, "{answer}");
+        assert_eq!(answer["marks"].as_array().map(Vec::len), Some(2_400));
+    });
+    assert_linear("marks", 600, 2_400, small_time, large_time);
+}

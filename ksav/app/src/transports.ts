@@ -457,10 +457,12 @@ abstract class ServiceClient {
     op: "enclosing" | "move-out" | "analyze" = "analyze",
     pos?: number,
     mode?: "innermost" | "outermost",
+    structure?: boolean,
   ): Promise<BracketsAnswer> {
     const body: Record<string, unknown> = { text, op };
     if (pos !== undefined) body.pos = pos;
     if (mode !== undefined) body.mode = mode;
+    if (structure !== undefined) body.structure = structure;
     return this.ask<BracketsAnswer>("brackets", body);
   }
 

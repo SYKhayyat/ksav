@@ -242,6 +242,21 @@ fn add_item(doc: &str, list: &ListInfo, pos: usize, facts: &Facts, ns: &[Node]) 
         ", ".to_string()
     };
     let name = item_name(list);
+    if here.is_none()
+        && list.items.is_empty()
+        && doc[list.args_from..list.args_to].trim().is_empty()
+    {
+        // An empty list has no separator to follow: writing the usual leading
+        // comma turned `#רשימה()` into `#רשימה(,\n  פריט[])`, which does not
+        // compile.
+        let at = list.items.first().map_or(list.args_from, |it| it.from);
+        let snippet = format!("{name}[]");
+        let mut text = String::with_capacity(doc.len() + snippet.len());
+        text.push_str(&doc[..at]);
+        text.push_str(&snippet);
+        text.push_str(&doc[at..]);
+        return (text, at + name.len() + 1);
+    }
     if here.is_none() && !list.items.is_empty() && pos <= list.items[0].from {
         let at = list.items[0].from;
         let snippet = format!("{name}[]{sep}");

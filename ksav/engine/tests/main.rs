@@ -43,6 +43,7 @@ mod delimiters;
 mod dev_origin;
 mod diagnostics_corpus;
 mod docfile_oracle;
+mod edit_hunt;
 mod english_commands;
 mod entry_address;
 mod facts;

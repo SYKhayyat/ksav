@@ -1,0 +1,34 @@
+//! Editing-service defects found while hunting through the operations that
+//! change the writer's document: list, table, structure and note edits.
+
+use ksav_engine::services;
+use serde_json::{json, Value};
+
+fn value(reply: String) -> Value {
+    serde_json::from_str(&reply).unwrap()
+}
+
+/// UTF-16 offset, as the services speak it.
+fn u16p(text: &str, byte: usize) -> usize {
+    text[..byte].chars().map(char::len_utf16).sum()
+}
+
+fn listedit(text: &str, op: &str, extra: Value) -> Value {
+    let mut req = json!({ "text": text, "op": op });
+    if let (Some(dst), Some(src)) = (req.as_object_mut(), extra.as_object()) {
+        for (k, v) in src {
+            dst.insert(k.clone(), v.clone());
+        }
+    }
+    value(services::call("listedit", &req.to_string()))
+}
+
+/// Adding an item to an empty list wrote a leading separator before the first
+/// item: `#רשימה()` became `#רשימה(,\n  פריט[])`, which does not compile.
+#[test]
+fn adding_an_item_to_an_empty_list_writes_no_leading_comma() {
+    let text = "#רשימה()";
+    let pos = u16p(text, text.find('(').unwrap() + 1);
+    let answer = listedit(text, "add", json!({ "pos": pos }));
+    assert_eq!(answer["edit"]["text"], "#רשימה(פריט[])");
+}

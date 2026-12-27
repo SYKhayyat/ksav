@@ -125,6 +125,7 @@ mod stress_sitting;
 mod structure;
 mod svg_output;
 mod templates;
+mod test_lists;
 mod tex_escaping;
 mod tex_hunt;
 mod vendored_layout;

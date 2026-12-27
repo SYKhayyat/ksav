@@ -113,3 +113,31 @@ fn tableedit_at_scales_with_the_table_not_its_square() {
     });
     assert_linear("tableedit at", 300, 1_200, small_time, large_time);
 }
+
+fn many_tables(tables: usize) -> String {
+    let mut s = String::new();
+    for i in 0..tables {
+        s.push_str(&format!(
+            "#טבלה(עמודות: 2, תא[א {i}], תא[ב {i}])
+
+"
+        ));
+    }
+    s
+}
+
+#[test]
+fn many_tables_do_not_cost_tables_times_the_document() {
+    let _quiet = crate::timing_lock();
+    let small = many_tables(250);
+    let large = many_tables(1_000);
+    let small_time = fastest(3, || {
+        let answer = call("tableedit", json!({ "text": small, "op": "at", "pos": 0 }));
+        assert_eq!(answer["ok"], true, "{answer}");
+    });
+    let large_time = fastest(3, || {
+        let answer = call("tableedit", json!({ "text": large, "op": "at", "pos": 0 }));
+        assert_eq!(answer["ok"], true, "{answer}");
+    });
+    assert_linear("many tables", 250, 1_000, small_time, large_time);
+}

@@ -60,6 +60,19 @@ fn u16(text: &str, byte: usize) -> usize {
     byte_to_utf16(text, byte)
 }
 
+/// Where a byte offset lands after the ranges before it have been cut out.
+/// Cutting a definition that stood before the caret shifts it left by the
+/// bytes removed; using the old offset would put the caret past where it was.
+fn caret_past_cuts(at: usize, ranges: &[(usize, usize)]) -> usize {
+    at.saturating_sub(
+        ranges
+            .iter()
+            .filter(|&&(_, b)| b <= at)
+            .map(|&(a, b)| b - a)
+            .sum::<usize>(),
+    )
+}
+
 // ================================================================== lists
 
 #[derive(Debug, Clone)]
@@ -3393,7 +3406,7 @@ pub fn noteflow_request(input: &str) -> Reply {
                     ranges.sort_by_key(|r| r.0);
                     let mut out = String::new();
                     let mut at = 0usize;
-                    for (a, b) in ranges {
+                    for &(a, b) in &ranges {
                         if a < at {
                             continue;
                         }
@@ -3402,7 +3415,7 @@ pub fn noteflow_request(input: &str) -> Reply {
                     }
                     out.push_str(&text[at..]);
                     let (cf, ct, ins) = change_between(text, &out);
-                    let caret = n.from.min(out.len());
+                    let caret = caret_past_cuts(n.from, &ranges).min(out.len());
                     let caret16 = u16(&out, caret);
                     return Reply::ok(json!({
                         "edit": { "text": out, "caret": caret16, "change": { "from": u16(text, cf), "to": u16(text, ct), "insert": ins } }
@@ -3462,6 +3475,7 @@ pub fn noteflow_request(input: &str) -> Reply {
                     // only the marker left that body standing in the document as
                     // loose text, so both halves go — the same rule `delete`
                     // follows.
+                    let mut cuts: Vec<(usize, usize)> = Vec::new();
                     let out = if let Some(d) = &n.deferred {
                         let mut ranges = vec![(n.from, n.to)];
                         if let Some(r) = d.def.as_ref() {
@@ -3470,7 +3484,7 @@ pub fn noteflow_request(input: &str) -> Reply {
                         ranges.sort_by_key(|r| r.0);
                         let mut cut = String::new();
                         let mut at = 0usize;
-                        for (a, b) in ranges {
+                        for &(a, b) in &ranges {
                             if a < at {
                                 continue;
                             }
@@ -3478,6 +3492,7 @@ pub fn noteflow_request(input: &str) -> Reply {
                             at = b;
                         }
                         cut.push_str(&text[at..]);
+                        cuts = ranges;
                         cut
                     } else {
                         let mut out = String::new();
@@ -3486,7 +3501,7 @@ pub fn noteflow_request(input: &str) -> Reply {
                         out
                     };
                     let (cf, ct, ins) = change_between(text, &out);
-                    let caret16 = u16(&out, n.from.min(out.len()));
+                    let caret16 = u16(&out, caret_past_cuts(n.from, &cuts).min(out.len()));
                     return Reply::ok(json!({
                         "edit": { "text": out, "caret": caret16, "change": { "from": u16(text, cf), "to": u16(text, ct), "insert": ins } }
                     }));
@@ -3726,14 +3741,15 @@ pub fn commandedit_request(input: &str) -> Reply {
                 text[c.from..].starts_with("/*") && from >= c.from && from <= c.to && from == to
             });
             if let Some(c) = inside {
-                let mut body = text[c.from + 2..c.to.saturating_sub(2)].to_string();
-                if body.starts_with(' ') {
-                    body.remove(0);
+                let mut body_from = c.from + 2;
+                if text[body_from..].starts_with(' ') {
+                    body_from += 1;
                 }
+                let mut body = text[body_from..c.to.saturating_sub(2)].to_string();
                 if body.ends_with(' ') {
                     body.pop();
                 }
-                let at = u16(text, c.from);
+                let at = u16(text, body_from);
                 let end = at + body.chars().map(char::len_utf16).sum::<usize>();
                 return Reply::ok(json!({
                     "text": body, "from": u16(text, c.from), "to": u16(text, c.to),
@@ -5216,6 +5232,14 @@ mod tests {
                 .to_string(),
         ));
         assert_eq!(shown["text"], "שורה", "{shown}");
+        // The revealed body is selected — not the comment opener and the head
+        // of the Hebrew word.
+        let sel = shown["select"].as_array().unwrap();
+        assert_eq!(
+            (sel[0].as_u64().unwrap(), sel[1].as_u64().unwrap()),
+            (3, 7),
+            "{shown}"
+        );
         let closer = value(commandedit_request(
             &json!({"text": "//{\n", "op": "fold-closer", "pos": 3, "from": 3}).to_string(),
         ));
@@ -5772,6 +5796,32 @@ mod tests {
         assert!(!out.contains("הערה_בשם"), "{out}");
         assert!(!out.contains("גוף_הערה"), "{out}");
         assert!(out.contains("לפני") && out.contains("ואחרי"), "{out}");
+    }
+
+    /// Deleting a deferred note whose body stands before its marker cuts the
+    /// body out from under the caret's byte offset. The caret must follow the
+    /// surviving text, not keep the old byte position — which, with a Hebrew
+    /// or astral prefix, lands inside a later character.
+    #[test]
+    fn noteflow_deferred_delete_before_the_marker_keeps_the_caret_in_place() {
+        let text = "😀 #גוף_הערה(\"א\")[הערה]
+
+לפני #הערה_בשם(\"א\") ואחרי";
+        let marker = text.find("#הערה_בשם").unwrap();
+        let tail = text[marker..].find(')').unwrap() + marker + 1;
+        let answer = value(noteflow_request(
+            &json!({
+                "text": text,
+                "op": "delete-into",
+                "pos": u16p(text, marker),
+                "to": u16p(text, tail),
+            })
+            .to_string(),
+        ));
+        let out = answer["edit"]["text"].as_str().unwrap();
+        assert!(out.starts_with("😀 "), "{out}");
+        let expected = u16p(out, out.find(" ואחרי").unwrap());
+        assert_eq!(answer["edit"]["caret"], expected, "{answer}");
     }
 
     #[test]

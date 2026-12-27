@@ -1561,34 +1561,39 @@ pub(crate) fn convert_document(
 
         if let Some(num_pr) = num_pr {
             let num_id = val(kids(num_pr, "w:numId").into_iter().next()).unwrap_or_default();
-            let level: i64 = val(kids(num_pr, "w:ilvl").into_iter().next())
-                .unwrap_or_else(|| "0".to_string())
-                .parse()
-                .unwrap_or(0);
-            // A sub-item belongs to the list it is indented under: a change of
-            // `w:numId` at a deeper level is how Word writes a sub-list, not a
-            // new list (#419). Ksav's lists are one level, so the depth flattens
-            // and the report says so, in the words the Org reader uses.
-            if level > 0 {
-                note_dropped(&mut dropped, DROPPED_NESTED_LIST_LEVELS);
-            }
-            if level == 0
-                && list.num_id.is_some()
-                && list.num_id.as_deref() != Some(num_id.as_str())
-            {
-                flush_list(&mut list, &mut out);
-            }
-            if list.num_id.is_none() {
-                list.num_id = Some(num_id.clone());
-                if let Some(entry) = numbering.get(&num_id) {
-                    list.kind = entry.kind;
-                    list.start = entry.start;
+            // Word writes `numId 0` to cancel the list numbering of one
+            // paragraph inside a list. It is not a list item, and treating the
+            // empty id as one put an ordinary paragraph into a bullet.
+            if !num_id.is_empty() && num_id != "0" {
+                let level: i64 = val(kids(num_pr, "w:ilvl").into_iter().next())
+                    .unwrap_or_else(|| "0".to_string())
+                    .parse()
+                    .unwrap_or(0);
+                // A sub-item belongs to the list it is indented under: a change of
+                // `w:numId` at a deeper level is how Word writes a sub-list, not a
+                // new list (#419). Ksav's lists are one level, so the depth flattens
+                // and the report says so, in the words the Org reader uses.
+                if level > 0 {
+                    note_dropped(&mut dropped, DROPPED_NESTED_LIST_LEVELS);
                 }
+                if level == 0
+                    && list.num_id.is_some()
+                    && list.num_id.as_deref() != Some(num_id.as_str())
+                {
+                    flush_list(&mut list, &mut out);
+                }
+                if list.num_id.is_none() {
+                    list.num_id = Some(num_id.clone());
+                    if let Some(entry) = numbering.get(&num_id) {
+                        list.kind = entry.kind;
+                        list.start = entry.start;
+                    }
+                }
+                if !text.is_empty() {
+                    list.items.push(text);
+                }
+                continue;
             }
-            if !text.is_empty() {
-                list.items.push(text);
-            }
-            continue;
         }
         flush_list(&mut list, &mut out);
 
@@ -2109,6 +2114,28 @@ pub(crate) mod tests {
         .body;
         let lists = two.matches("#רשימה(").count() + two.matches("#ממוספרת(").count();
         assert_eq!(lists, 2, "{two}");
+    }
+
+    /// `w:numId w:val="0"` is Word's way of cancelling the numbering of a
+    /// paragraph inside a list. Reading the empty id as a list made an ordinary
+    /// paragraph a bullet item.
+    #[test]
+    fn a_paragraph_whose_numbering_is_zero_is_not_a_list_item() {
+        let item = |t: &str| {
+            format!(
+                "<w:p><w:pPr><w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"1\"/></w:numPr></w:pPr>                 <w:r><w:t>{t}</w:t></w:r></w:p>"
+            )
+        };
+        let cancelled = "<w:p><w:pPr><w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"0\"/></w:numPr></w:pPr>             <w:r><w:t>טקסט רגיל</w:t></w:r></w:p>";
+        let body = format!("{}{}{}", item("אחד"), cancelled, item("שנים"));
+        let out = convert(&doc(&body)).body;
+        assert!(!out.contains("פריט[טקסט רגיל]"), "{out}");
+        assert!(out.contains("טקסט רגיל"), "{out}");
+        assert!(
+            out.contains("פריט[אחד]") && out.contains("פריט[שנים]"),
+            "{out}"
+        );
+        assert_eq!(out.matches("פריט[").count(), 2, "{out}");
     }
 
     #[test]

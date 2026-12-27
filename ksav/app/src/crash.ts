@@ -166,8 +166,11 @@ export function install(
   show: Reporter,
 ): () => void {
   const handle = (error: unknown) => {
-    if (reported) return;
-    reported = true;
+    // Rescue first, on **every** report. The once-per-process flag is about the
+    // panel, which a render loop can otherwise stack sixty high — not about the
+    // stash. Skipping the stash after the first error meant that text typed
+    // after a recovered crash was never parked, so a second crash lost exactly
+    // the writing the rescue exists to keep.
     try {
       const { title, body, id } = text();
       stash(title, body, id);
@@ -176,6 +179,8 @@ export function install(
       // learns that something is wrong before they type another paragraph into
       // an editor that is not saving it.
     }
+    if (reported) return;
+    reported = true;
     const { detail } = describe(error);
     try {
       show(error, detail);

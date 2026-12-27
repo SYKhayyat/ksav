@@ -1330,12 +1330,42 @@ impl<'a> Walk<'a> {
                         .filter(|c| c.role == Role::Item && c.from >= ga && c.to <= gb)
                         .collect();
                     if !kids.is_empty() {
+                        // The Typst renderer carries prose written beside a
+                        // `פריט` call into the item it follows; walking only the
+                        // item's own body dropped those words from the export.
+                        let mut local: Vec<String> = Vec::new();
+                        let mut cursor = ga;
                         for k in kids {
+                            if k.from > cursor {
+                                let loose =
+                                    self.walk(cursor, k.from, None, false).trim().to_string();
+                                if !loose.is_empty() {
+                                    if let Some(last) = local.last_mut() {
+                                        last.push(' ');
+                                        last.push_str(&loose);
+                                    } else {
+                                        local.push(loose);
+                                    }
+                                }
+                            }
                             let text = k.bodies.first().map_or_else(String::new, |&(bf, bt)| {
                                 self.walk(bf, bt, None, false).trim().to_string()
                             });
-                            items.push(text);
+                            local.push(text);
+                            cursor = k.to;
                         }
+                        if cursor < gb {
+                            let loose = self.walk(cursor, gb, None, false).trim().to_string();
+                            if !loose.is_empty() {
+                                if let Some(last) = local.last_mut() {
+                                    last.push(' ');
+                                    last.push_str(&loose);
+                                } else {
+                                    local.push(loose);
+                                }
+                            }
+                        }
+                        items.extend(local);
                     } else {
                         let slice = self.text[ga..gb].trim();
                         let lead = self.text[ga..gb].len() - self.text[ga..gb].trim_start().len();
@@ -2926,6 +2956,19 @@ mod tests {
         assert!(out.contains("[^1]"), "{out}");
         assert!(out.contains("- א\n- ב\n"), "{out}");
         assert!(out.contains("[^1]: הערה"), "{out}");
+    }
+
+    /// Text sitting beside an item command in the same list argument is
+    /// printed as part of that item. The export walked only the item's own
+    /// body and dropped the words after it.
+    #[test]
+    fn list_export_keeps_words_beside_an_item_command() {
+        let out = convert("ksav", "markdown", "#רשימה(פריט[א] ועוד)\n")["text"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(out.contains("ועוד"), "{out}");
+        assert!(out.contains("א ועוד"), "{out}");
     }
 
     /// `#כלול` is a directive in the engine's text writers too, not a word the

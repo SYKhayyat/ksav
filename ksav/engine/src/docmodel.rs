@@ -146,6 +146,7 @@ fn ignored_ranges(text: &str, facts: &Facts) -> HashMap<usize, usize> {
 }
 
 fn split_args_raw(text: &str, facts: &Facts, from: usize, to: usize) -> Vec<(usize, usize)> {
+    crate::work::add_splitter(text.len());
     let ignored = ignored_ranges(text, facts);
     let closes: HashMap<usize, usize> = facts.closes.iter().copied().collect();
     let bytes = text.as_bytes();

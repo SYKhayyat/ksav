@@ -78,7 +78,12 @@ export function contextBar(): HTMLElement {
  * letters of a word, so it waits for a short quiet beat and is drawn once.
  */
 const CONTEXT_QUIET_MS = 250;
-let contextTimer: number | undefined;
+// `ReturnType<typeof setTimeout>` and the global timer pair, because the
+// window is not always a browser window: the unit tests install a window of
+// their own to drive this module, and `window.clearTimeout` on one of those
+// threw `window.clearTimeout is not a function` from `redrawOnAnswer` when an
+// edit answer landed during a fake-window test (#547).
+let contextTimer: ReturnType<typeof setTimeout> | undefined;
 
 export function updateContextBar() {
   if (typeof window === "undefined") return;
@@ -99,7 +104,7 @@ export function updateContextBar() {
     dropStaleContextBar(doc, runtime.view.state?.selection?.main?.head ?? 0);
   }
   if (contextTimer !== undefined) return;
-  contextTimer = window.setTimeout(() => {
+  contextTimer = setTimeout(() => {
     contextTimer = undefined;
     drawContextBar();
   }, CONTEXT_QUIET_MS);
@@ -399,7 +404,7 @@ function drawContextBar() {
 function redrawOnAnswer(): void {
   if (typeof window === "undefined") return;
   if (contextTimer !== undefined) {
-    window.clearTimeout(contextTimer);
+    clearTimeout(contextTimer);
     contextTimer = undefined;
   }
   drawContextBar();

@@ -1257,6 +1257,7 @@ export function usage() {
     "  node tools/gate.mjs [name …] --release   the cargo checks that take it, with it",
     "  node tools/gate.mjs [name …] --deep      the whole population, not this push's rotation",
     "  node tools/gate.mjs [name …] --without=<id>[,<id>…]   all of it but those checks",
+    "  node tools/gate.mjs quick           only what the git diff against main can affect",
     "",
     "A name is a group (a kind of check), a tree (a body of code), or one check by",
     "its id. Naming a tree runs every check about that tree, formatting included.",
@@ -1568,6 +1569,130 @@ export const GATE_VERBS = [
   "ert-run-tests-batch-and-exit",
 ];
 
+/**
+ * What `node tools/gate.mjs quick` runs, from the files a diff touches.
+ *
+ * The whole gate is the promise; this is the inner loop for a change that is
+ * already committed (or about to be). One file maps to the one body of code it
+ * can break, and nothing else runs: a change under `engine/` selects the engine
+ * checks, a change under `app/src/` selects the editor checks, a change to the
+ * workflow or this runner selects the two files that read them. Markdown is the
+ * documentation fence, which `editor suite` carries.
+ *
+ * A workflow or gate change is read by `gate.test.mjs` and `workflows.test.mjs`
+ * and by no module of the application, so the suite is filtered to those two
+ * files rather than rebuilt and run whole.
+ *
+ * An unknown path selects nothing on purpose: a file this table does not know
+ * is a file no check in it is about, and the summary says so rather than
+ * running the whole gate and calling it quick. `quick` never selects itself
+ * into NAMES: a name is a group, a tree or a check id, and it is none of them.
+ */
+export function quickPlan(changed) {
+  const names = new Set();
+  const filters = new Set();
+  let wholeEditor = false;
+  for (const raw of changed) {
+    const f = raw.replace(/\\/gu, "/");
+    if (f.startsWith("ksav/engine/")) names.add("engine");
+    else if (f.startsWith("ksav/wasm/")) names.add("wasm");
+    else if (f.startsWith("ksav/app/src-tauri/")) names.add("shell");
+    else if (f.startsWith("ksav/editors/")) names.add("emacs");
+    else if (f.startsWith(".github/workflows/") || f.startsWith("ksav/tools/")) {
+      filters.add("gate");
+      filters.add("workflows");
+    } else if (/^ksav\/app\/test\/(?:gate|workflows|runner)\.test\.mjs$/u.test(f)) {
+      filters.add(f.slice("ksav/app/test/".length, f.length - ".test.mjs".length));
+    } else if (f.startsWith("ksav/app/") || /\.md$/u.test(f)) {
+      wholeEditor = true;
+    }
+  }
+  if (wholeEditor) {
+    names.add("editor");
+    filters.clear();
+  }
+  return { names: [...names], filters: [...filters] };
+}
+
+/** The files the working tree differs in from main (committed or not), plus untracked ones. */
+export function changedFiles() {
+  const git = (args) => spawnSync("git", args, { cwd: KSAV, encoding: "utf8" });
+  const out = new Set();
+  // The base is the nearest integration branch, not simply `main`.
+  //
+  // This branch is stacked on `work/kint`, which is hundreds of commits ahead of
+  // `main`; `git merge-base HEAD origin/main` is therefore the branch point of
+  // the whole stack and the diff against it is 663 files, which selects the
+  // whole gate — the opposite of quick. The merge-base with the candidate that
+  // is newest is the commit this branch actually left.
+  let base = null;
+  let newest = -1;
+  for (const ref of ["origin/main", "main", "origin/work/kint", "work/kint"]) {
+    const r = git(["merge-base", "HEAD", ref]);
+    if (r.status !== 0 || !r.stdout.trim()) continue;
+    const sha = r.stdout.trim();
+    const at = Number((git(["show", "-s", "--format=%ct", sha]).stdout ?? "0").trim()) || 0;
+    if (at > newest) {
+      newest = at;
+      base = sha;
+    }
+  }
+  if (base) {
+    const d = git(["diff", "--name-only", base]);
+    for (const line of (d.stdout ?? "").split(/\r?\n/u)) if (line.trim()) out.add(line.trim());
+  } else {
+    const d = git(["diff", "--name-only", "HEAD"]);
+    for (const line of (d.stdout ?? "").split(/\r?\n/u)) if (line.trim()) out.add(line.trim());
+  }
+  const untracked = git(["ls-files", "--others", "--exclude-standard"]);
+  for (const line of (untracked.stdout ?? "").split(/\r?\n/u)) if (line.trim()) out.add(line.trim());
+  return [...out];
+}
+
+/** `node tools/gate.mjs quick`: run only what the diff against main can affect. */
+function quickMain() {
+  const files = changedFiles();
+  if (!files.length) {
+    console.log("quick: nothing differs from main — nothing to run");
+    return 0;
+  }
+  console.log(`quick: ${files.length} changed file(s) against main`);
+  const plan = quickPlan(files);
+  // `select([])` is the whole gate — no names means everything — so an empty
+  // plan must not be handed to it: a diff that only touches the workflow is two
+  // files, not all ninety checks.
+  const chosen = plan.names.length ? select(plan.names) : [];
+  const filterCheck = plan.filters.length
+    ? {
+        id: "quick-tests",
+        group: "editor",
+        tree: "editor",
+        name: `editor suite (${plan.filters.join(" ")})`,
+        cwd: "app",
+        command: ["node", "test/run.mjs", ...plan.filters],
+      }
+    : null;
+  const steps = filterCheck ? [...chosen, filterCheck] : chosen;
+  if (!steps.length) {
+    console.log("quick: no check in the gate is about these files — nothing to run");
+    return 0;
+  }
+  const results = [];
+  for (const check of steps) {
+    const need = missingNeed(check);
+    if (need) {
+      console.log(`\n– ${check.name}  (${check.cwd}) — not run: ${needLabel(need)}`);
+      results.push({ check, secs: 0, ok: true, shown: check.command.join(" "), unmeasured: need });
+      continue;
+    }
+    results.push(runCheck(check, false, false));
+  }
+  console.log("\n" + "-".repeat(60));
+  const skipped = CHECKS.filter((c) => !chosen.includes(c));
+  for (const line of summarise(results, skipped, plan.names)) console.log(line);
+  return verdict(results, false, plan.names);
+}
+
 /** One check, run where it belongs. Returns the seconds it took, or null if it failed. */
 function runCheck(check, release, deep = false) {
   const cwd = path.join(KSAV, check.cwd);
@@ -1634,6 +1759,17 @@ function main() {
     process.exit(2);
   }
   const wanted = args.filter((a) => !a.startsWith("-"));
+
+  if (wanted.includes("quick")) {
+    // `quick` is a mode, not a group or a check: it picks its own checks from
+    // the diff. Extra names beside it would be a contradiction, so refuse them.
+    const rest = wanted.filter((w) => w !== "quick");
+    if (rest.length || withoutFlag(args).length) {
+      console.error("quick takes no group names and no --without= — it picks the checks from the diff");
+      process.exit(2);
+    }
+    process.exit(quickMain());
+  }
 
   const unknown = wanted.filter((g) => !NAMES.includes(g));
   if (unknown.length) {

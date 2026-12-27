@@ -18,6 +18,14 @@ import * as runtime from "../.tmp-test/runtime.mjs";
  * `(text, op, args) => answer`. A service with no handler answers "nothing":
  * no structure, no edit, not enabled. Every call is kept in `asked`.
  */
+/** The restores of every stub still installed, so `run.mjs` can put them all back. */
+const active = new Set();
+
+/** Put every stubbed backend back, whether or not the file that stubbed it did. */
+export function restoreStubs() {
+  for (const r of [...active]) r();
+}
+
 export function stubEdits(handlers = {}) {
   const was = runtime.backend;
   const asked = [];
@@ -53,11 +61,23 @@ export function stubEdits(handlers = {}) {
     };
   }
   runtime.setBackend(backend);
+  let restored = false;
+  const restore = () => {
+    if (restored) return;
+    restored = true;
+    active.delete(restore);
+    runtime.setBackend(was);
+  };
+  // A file that throws before its own `restore()` leaves the stub installed for
+  // every later file in the same process, and the file after it is then driving
+  // a stand-in while it believes it is asking the engine (#547). `run.mjs`
+  // calls `restoreStubs()` after each file so one failure cannot alter the next.
+  active.add(restore);
   return {
     asked,
     /** The calls made to one service, in order. */
     to: (service) => asked.filter((c) => c.service === service),
-    restore: () => runtime.setBackend(was),
+    restore,
   };
 }
 

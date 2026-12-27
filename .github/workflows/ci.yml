@@ -55,7 +55,14 @@ name: ci
 
 on:
   push:
-    branches: ["**"]
+    # Only the branches that a push is a promise about (#497). `["**"]` ran
+    # every job — 26 of them, including twelve browser legs that each build the
+    # wasm engine and the release engine — for every push to every worker branch.
+    # Fifteen branches pushed together put 2 500 s of queue in front of a
+    # 20-minute job, and the run took two hours without any one job being slow.
+    # A feature branch is checked by its pull request; main and work/kint are
+    # the integration branches whose pushes are what everybody reads.
+    branches: [main, work/kint]
     # Tags too, and this used to say `tags-ignore: ["v*"] # tags are
     # release.yml's job`. That was true and it was the wrong conclusion:
     # `release.yml` builds installers and `deploy.yml` publishes the site, and
@@ -77,11 +84,14 @@ permissions:
   contents: read
 
 concurrency:
-  # A new push supersedes the run in flight for the same branch. There is no
-  # value in finishing a check of code that has already been replaced.
+  # A new push supersedes the run in flight for the same ref (branch, or one PR).
+  # There is no value in finishing a check of code that has already been replaced.
   # The nightly run has a group of its own, so a push does not cancel it.
   group: ci-${{ github.ref }}-${{ github.event_name == 'schedule' }}
-  cancel-in-progress: true
+  # **Not a tag.** A tag is a release: the commit handed to other people. A
+  # force-pushed tag or a re-run must not cancel the run that is checking the
+  # release already in flight, so runs on `refs/tags/` are never cancelled.
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
   app:
@@ -158,6 +168,13 @@ jobs:
         env:
           CARGO_PROFILE_RELEASE_LTO: "false"
           CARGO_PROFILE_BENCH_LTO: "false"
+          # This job builds the wire-the-engine-away bundle and no server, so the
+          # six browser files that need the ribbon or the Org parser cannot open
+          # a window here (#248). They are named in the run's skip summary and
+          # not failed; the `browser engine` job runs the same suite with the
+          # engine in the bundle, which is where they are measured. Anywhere else
+          # a skip fails `test/run.mjs` (#535).
+          KSAV_ALLOW_SKIPS: "1"
         run: node tools/gate.mjs editor --without=editor-mutants --require
 
   # The fences, shown red on demand (#371), in four legs.
@@ -527,6 +544,14 @@ jobs:
     # longest leg is about nine minutes of checks behind a six-minute build.
     # `engine: true` marks the legs that hold a check reading the release binary;
     # the browser-slow rules never built one and still do not.
+    #
+    # `nightly: true` legs hold the browser-slow rules, and they run on the
+    # nightly schedule only (#497). Run 52026205483 measured them: `doors` spent
+    # 717 s in its checks and `legible`/`keeping` 536 s, and behind the wasm
+    # build that put `doors` at 19.6 minutes — over the 15-minute mark every
+    # push job is held to. They are the slowest part of the slowest job, and the
+    # nightly run has no push to queue behind, so this is where they belong.
+    # The job-level `if:` below lets them skip on a push.
     strategy:
       fail-fast: false
       matrix:
@@ -538,7 +563,10 @@ jobs:
             checks: browser-firstlook browser-survives browser-toggles
             engine: true
           - part: files
-            checks: browser-fileactions browser-reload browser-pagesetup browser-arrangement
+            checks: browser-fileactions browser-reload
+            engine: true
+          - part: layout
+            checks: browser-pagesetup browser-arrangement
             engine: true
           - part: panes
             checks: browser-panewalk browser-scroll browser-previewpages
@@ -555,18 +583,27 @@ jobs:
           - part: showing
             checks: browser-showing
             engine: false
+            nightly: true
           - part: errors
             checks: browser-diagnostics browser-explore
             engine: false
+            nightly: true
           - part: legible
             checks: browser-legible browser-keeping
             engine: false
+            nightly: true
           - part: covered
             checks: browser-covered
             engine: false
+            nightly: true
           - part: doors
             checks: browser-doors
             engine: false
+            nightly: true
+    # A push runs the browser legs that fit in the 15-minute budget; the
+    # `nightly: true` legs wait for the schedule. `matrix.nightly` is unset on
+    # the push legs, so the second half is true for them.
+    if: github.event_name == 'schedule' || matrix.nightly != true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -617,6 +654,14 @@ jobs:
       # filesystem or the clock fails here and nowhere else.
       - name: Build the wasm engine
         working-directory: ./ksav
+        env:
+          # No LTO for the test build, as in every engine job. `wasm/Cargo.toml`
+          # sets `lto = true` for the shipped module, and every leg was paying
+          # that whole-program pass over Typst (316–504 s in run 52026205483)
+          # for a binary the checks run once and the release build compiles
+          # again properly. `opt-level = "s"` is untouched, so the module is the
+          # same one minus the optimisation pass whose only product is speed.
+          CARGO_PROFILE_RELEASE_LTO: "false"
         run: node tools/wasmbuild.mjs
 
       - name: Install

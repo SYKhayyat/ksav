@@ -25,6 +25,24 @@ export const DIST = join(APP, "dist");
 export const SRC = join(APP, "src");
 
 /**
+ * Suites whose window was not opened, with the reason, in this process (#535).
+ *
+ * `openApp` was returning `{ skip }` and each caller printed a `SKIPPED` line
+ * and passed an assertion about the wording. A suite that measured nothing was
+ * therefore a green tick beside a name, and a regression in the browser edit
+ * suite passed the local gate and was only seen in CI. The reasons are
+ * collected here now, so `test/run.mjs` can say how many suites skipped and
+ * fail on them unless the run was told they cannot run here.
+ */
+export const skips = [];
+
+/** A `{ skip }` answer, recorded so the runner can count it. */
+function skipped(reason) {
+  skips.push(reason);
+  return { skip: reason };
+}
+
+/**
  * Does the bundle in `dist/` carry the engine, or does it expect a server?
  *
  * Two builds are legitimate and only one of them can answer a compile with
@@ -286,7 +304,7 @@ export const ONE_SOURCE = {
 };
 
 export async function openApp({ wait = 2500, ribbon = false, engine = false, panes = null, settings = null, init = [] } = {}) {
-  if (!existsSync(join(DIST, "index.html"))) return { skip: "no dist/ — run `npm run build` first" };
+  if (!existsSync(join(DIST, "index.html"))) return skipped("no dist/ — run `npm run build` first");
   // One browser run at a time on this machine (`rules/budget.mjs`, the heavy
   // lock): five corpus documents went red inside a run that overlapped an engine
   // rebuild on 2026-12-15, every one of them green alone. Held until `close()`.
@@ -303,19 +321,18 @@ export async function openApp({ wait = 2500, ribbon = false, engine = false, pan
   // files "say so out loud instead of passing over nothing"; this is that
   // sentence, said by the thing that knows).
   if ((ribbon || engine) && !engineInBundle() && !process.env.KSAV_ENGINE_URL) {
-    return {
-      skip:
-        "this bundle keeps the engine at the other end of a wire and nothing is serving it here, " +
+    return skipped(
+      "this bundle keeps the engine at the other end of a wire and nothing is serving it here, " +
         "so there are no commands, no ribbon and no notes box — needs `npm run build:wasm` " +
         "(CI runs this file in the `browser engine` job, where one exists)",
-    };
+    );
   }
   // Before the browser and before anything is measured, spelled the way the
   // fence in `visibility.test.mjs` reads it: a guard that runs after the window
   // has been read has already let the measurement happen.
-  if (!assertFreshBuild()) return { skip: "the build is stale" };
+  if (!assertFreshBuild()) return skipped("the build is stale");
   const { b, why } = await browser();
-  if (!b) return { skip: why };
+  if (!b) return skipped(why);
   const { base, offenders } = baseOf(await readFile(join(DIST, "index.html"), "utf8"));
   const { server, origin } = await serve(base);
   const page = await b.newPage();

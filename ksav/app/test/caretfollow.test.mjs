@@ -220,7 +220,7 @@ export async function run() {
       window: globalThis.window,
       document: globalThis.document,
     };
-    globalThis.window = { setTimeout: (fn, ms) => setTimeout(fn, ms) };
+    globalThis.window = { setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (t) => clearTimeout(t) };
     globalThis.document = { getElementById: (id) => hosts.find((h) => h.id === id) ?? null };
     try {
       settings.followCaret = true;

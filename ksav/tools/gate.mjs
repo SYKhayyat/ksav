@@ -1693,11 +1693,27 @@ function quickMain() {
   return verdict(results, false, plan.names);
 }
 
+/**
+ * The argv a check runs with, `--release` included where the check takes it.
+ *
+ * `--release` is a cargo flag and has to come before the `--` that hands the
+ * rest to the test binary. Appending it to the end put it in the filter's
+ * place — `cargo test --test main -- latex:: --release` — and the test binary
+ * answered `error: Unrecognized option: 'release'` (#52060238230).
+ */
+export function checkArgv(check, release = false) {
+  const argv = [...check.command];
+  if (!release || !check.releasable) return argv;
+  const sep = argv.indexOf("--");
+  if (sep === -1) argv.push("--release");
+  else argv.splice(sep, 0, "--release");
+  return argv;
+}
+
 /** One check, run where it belongs. Returns the seconds it took, or null if it failed. */
 function runCheck(check, release, deep = false) {
   const cwd = path.join(KSAV, check.cwd);
-  const argv = [...check.command];
-  if (release && check.releasable) argv.push("--release");
+  const argv = checkArgv(check, release);
   const shown = argv.join(" ");
 
   // `env` and `built` are how a check states the two things the Emacs package

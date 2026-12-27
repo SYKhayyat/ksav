@@ -48,6 +48,7 @@ import {
   KSAV,
   NEED_FIELD,
   usage,
+  checkArgv,
   howToRun,
   missingNeed,
   needLabel,
@@ -832,6 +833,36 @@ export async function run() {
     // profile; `--require` is the one that decides whether an unmeasured check
     // stops a push, and it was silently droppable.
     ok("the flags that change a verdict are declared", ["--require", "--release"].every((f) => FLAGS.includes(f)), FLAGS.join(" "));
+
+    // `--release` is a cargo flag. In a check filtered through `--`, appending
+    // it handed it to the test binary, which refused it: `error: Unrecognized
+    // option: 'release'` (run 52060238230). It belongs before the separator.
+    {
+      const filtered = CHECKS.filter((c) => c.command[0] === "cargo" && c.command.includes("--"));
+      const late = filtered.filter((c) => {
+        const argv = checkArgv(c, true);
+        const sep = argv.indexOf("--");
+        return argv.includes("--release") && argv.indexOf("--release") > sep;
+      });
+      check("no check hands --release to the test binary", late.map((c) => c.id), []);
+      const latex = CHECKS.find((c) => c.id === "engine-latex");
+      check(
+        "a filtered release check puts --release before the separator",
+        checkArgv(latex, true),
+        ["cargo", "test", "--test", "main", "--release", "--", "latex::"],
+      );
+      const context = CHECKS.find((c) => c.id === "engine-context");
+      ok(
+        "…and an unfiltered release check still carries it",
+        checkArgv(context, true).includes("--release"),
+        checkArgv(context, true).join(" "),
+      );
+      ok(
+        "…and it is left alone without --release",
+        !checkArgv(latex, false).includes("--release"),
+        checkArgv(latex, false).join(" "),
+      );
+    }
 
     const bogus = spawnSync(process.execPath, [path.join(KSAV, "tools/gate.mjs"), "--requird"], {
       encoding: "utf8",

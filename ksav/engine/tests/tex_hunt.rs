@@ -31,10 +31,12 @@ fn an_index_key_keeps_makeindex_quoting_through_the_latex_escaper() {
         !latex.contains("\\index{a\\textquotedbl{}"),
         "the index key carries printed quotes:\n{latex}"
     );
+    // ConTeXt's own register syntax: no makeindex quote is syntax to it, so
+    // none is written and the terms keep their characters as printed text.
     let context = context::emit(&doc);
     assert!(
-        context.contains("\\index{a\"!b\"@c\"\\letterbar{}d}"),
-        "the ConTeXt index key does not keep its quoting:\n{context}"
+        context.contains("\\index{a!b@c\\letterbar{}d}"),
+        "the ConTeXt index key carries makeindex quoting:\n{context}"
     );
 }
 
@@ -132,5 +134,13 @@ fn an_index_subentry_is_written_under_its_entry() {
     assert!(
         latex.contains("\\index{א\"!ב}"),
         "a literal `!` in a term is makeindex syntax:\n{latex}"
+    );
+    // ConTeXt nests a sub-entry with a `+` — made between the two terms by
+    // the writer — and its terms are escaped, not quoted.
+    let doc = read(source, &DocConfig::default());
+    let context = context::emit(&doc);
+    assert!(
+        context.contains("\\index{שבת+מלאכת בורר}"),
+        "the sub-entry is not under its entry:\n{context}"
     );
 }

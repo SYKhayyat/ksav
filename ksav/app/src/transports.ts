@@ -458,11 +458,13 @@ abstract class ServiceClient {
     pos?: number,
     mode?: "innermost" | "outermost",
     structure?: boolean,
+    echoHealed?: boolean,
   ): Promise<BracketsAnswer> {
     const body: Record<string, unknown> = { text, op };
     if (pos !== undefined) body.pos = pos;
     if (mode !== undefined) body.mode = mode;
     if (structure !== undefined) body.structure = structure;
+    if (echoHealed !== undefined) body.echo_healed = echoHealed;
     return this.ask<BracketsAnswer>("brackets", body);
   }
 

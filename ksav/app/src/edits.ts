@@ -157,10 +157,11 @@ export async function brackets(
   pos?: number,
   mode?: "innermost" | "outermost",
   structure?: boolean,
+  echoHealed?: boolean,
 ): Promise<BracketsAnswer> {
   const b = backend();
   if (!b || typeof b.brackets !== "function") return NOTHING.brackets;
-  return b.brackets(text, op, pos, mode, structure);
+  return b.brackets(text, op, pos, mode, structure, echoHealed);
 }
 
 /**
@@ -193,7 +194,7 @@ const BRACKET_ANALYSIS = "brackets:analyze";
  */
 export function bracketAnalysis(text: string): BracketsAnswer | null {
   return remembered<BracketsAnswer>(BRACKET_ANALYSIS, text, () =>
-    brackets(text, "analyze", undefined, undefined, false),
+    brackets(text, "analyze", undefined, undefined, false, false),
   );
 }
 
@@ -210,7 +211,7 @@ export async function bracketAnalysisNow(text: string): Promise<BracketsAnswer> 
   // structural findings (`orphans`, `lists`) the linter reads: asking for the
   // call tree on every edit made the browser worker spend seconds rebuilding it
   // before it would answer the notes narrowing behind it.
-  const answer = await brackets(text, "analyze", undefined, undefined, false);
+  const answer = await brackets(text, "analyze", undefined, undefined, false, false);
   if (b) remember(b, BRACKET_ANALYSIS, text, answer);
   return answer;
 }

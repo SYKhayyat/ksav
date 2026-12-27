@@ -9,7 +9,9 @@
 //! 1. The compile's question (`structure: false`) answers without the call
 //!    tree, and is answered from the first call on without building the facts.
 //! 2. The full analysis still returns the structural findings the linter reads.
-//! 3. A balanced document does not send its own text back as `healed`.
+//! 3. A balanced document does not send its own text back as `healed` to the
+//!    edit path that opts out, while the ordinary service answer still carries
+//!    the echo its contract promises.
 
 use ksav_engine::services;
 use serde_json::{json, Value};
@@ -49,7 +51,7 @@ fn the_edit_time_analysis_is_cheap_and_leaves_the_structure_to_the_linter() {
     // The first bracket call in this process: this is the one that used to
     // spend seconds building facts before answering.
     let started = Instant::now();
-    let cheap = call(&json!({ "text": doc, "op": "analyze", "structure": false }));
+    let cheap = call(&json!({ "text": doc, "op": "analyze", "structure": false, "echo_healed": false }));
     let first_ms = started.elapsed().as_secs_f64() * 1000.0;
     println!("first edit-time analysis on {} KB: {first_ms:.1} ms", doc.len() / 1024);
     assert_eq!(cheap["ok"], true, "{cheap}");
@@ -69,7 +71,7 @@ fn the_edit_time_analysis_is_cheap_and_leaves_the_structure_to_the_linter() {
     let mut times: Vec<f64> = (0..5)
         .map(|_| {
             let started = Instant::now();
-            std::hint::black_box(call(&json!({ "text": doc, "op": "analyze", "structure": false })));
+            std::hint::black_box(call(&json!({ "text": doc, "op": "analyze", "structure": false, "echo_healed": false })));
             started.elapsed().as_secs_f64() * 1000.0
         })
         .collect();
@@ -87,9 +89,10 @@ fn the_edit_time_analysis_is_cheap_and_leaves_the_structure_to_the_linter() {
     assert_eq!(full["ok"], true, "{full}");
     assert!(full["orphans"].is_array(), "the full analysis lost orphans: {full}");
     assert!(full["lists"].is_array(), "the full analysis lost lists: {full}");
+    assert_eq!(full["healed"], *doc, "a balanced document is its own healed copy");
 
     // A document that needs a repair still gets its repaired copy.
-    let broken = call(&json!({ "text": "א [ב", "op": "analyze", "structure": false }));
+    let broken = call(&json!({ "text": "א [ב", "op": "analyze", "structure": false, "echo_healed": false }));
     assert_eq!(broken["problems"][0]["kind"], "unclosed", "{broken}");
     assert_eq!(broken["healed"], "א [ב]", "{broken}");
 

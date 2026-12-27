@@ -1904,7 +1904,8 @@ fn orphan_children(text: &str, facts: &Facts, ns: &[crate::docnodes::Node]) -> V
     out
 }
 
-/// `brackets`: `{text, op, pos?, mode?}` with `op` `enclosing`, `move-out` or `analyze`.
+/// `brackets`: `{text, op, pos?, mode?, structure?, echo_healed?}` with `op`
+/// `enclosing`, `move-out` or `analyze`.
 pub fn brackets_request(input: &str) -> Reply {
     let v = match request(input) {
         Ok(v) => v,
@@ -1972,6 +1973,15 @@ pub fn brackets_request(input: &str) -> Reply {
             // Building the call tree over a real sefer is the bulk of the
             // answer, so a caller that cannot use it may say so.
             let with_structure = v.get("structure").and_then(Value::as_bool).unwrap_or(true);
+            // The service contract is that `healed` is always present: for a
+            // balanced document it is the document itself. The compile path
+            // does not need that echo (it treats a missing `healed` as the
+            // input) and asking for the whole text back doubles the answer on
+            // the wire and copies it through wasm memory, so it opts out.
+            let echo_healed = v
+                .get("echo_healed")
+                .and_then(Value::as_bool)
+                .unwrap_or(true);
             let u16s = crate::docnodes::Utf16Table::new(text);
             let lines = LineMap::new(text);
             // Each problem keeps the byte offsets its edit needs, so the edits
@@ -2081,16 +2091,17 @@ pub fn brackets_request(input: &str) -> Reply {
                 healed = Some(fixed);
             }
             let problems: Vec<Value> = problems.into_iter().map(|(v, _, _, _)| v).collect();
-            // A document with nothing to repair is its own healed copy. Sending
-            // it back would double the answer on the wire (and in the browser,
-            // copy the whole document through wasm memory) for no reader, since
-            // every caller already treats a missing `healed` as the input text.
             let mut answer = json!({
                 "problems": problems,
                 "edits": out_edits,
             });
             if let Some(fixed) = healed {
                 answer["healed"] = json!(fixed);
+            } else if echo_healed {
+                // A document with nothing to repair is its own healed copy.
+                // Callers that asked for the echo still get the contract they
+                // rely on; the edit path opts out with `echo_healed: false`.
+                answer["healed"] = json!(text);
             }
             if with_structure {
                 let ns = crate::docnodes::nodes(text, &facts);

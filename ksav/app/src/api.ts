@@ -1736,6 +1736,7 @@ export interface Backend {
     pos?: number,
     mode?: "innermost" | "outermost",
     structure?: boolean,
+    echoHealed?: boolean,
   ): Promise<BracketsAnswer>;
   /**
    * Every heading rule: what promoting, demoting, moving, deleting, making or

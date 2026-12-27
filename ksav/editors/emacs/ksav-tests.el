@@ -622,6 +622,29 @@ a hide silently changed nothing."
       (should (string= "טקסט" (buffer-string)))
       (should (string-match-p "כאן אין רשימה" said)))))
 
+(ert-deftest ksav-a-table-insert-happens-at-the-caret-row-and-column ()
+  "`tableedit' inserts after the `index' it is given, and the default is 0.
+`ksav-table-edit' sent no index at all, so `insert-row' always inserted after
+the first row and `insert-column' after the first column, wherever the caret
+was. The caret's own row and column are asked of the engine and sent with the
+operation."
+  (dolist (pair '(("insert-row" . row) ("insert-column" . col)))
+    (with-temp-buffer
+      (insert "#טבלה(תא[א], תא[ב])")
+      (goto-char (point-min))
+      (let ((sent nil))
+        (cl-letf (((symbol-function 'ksav-ask)
+                   (lambda (_service payload)
+                     (cond
+                      ((equal (alist-get 'op payload) "at")
+                       '((ok . t) (row . 2) (col . 1)))
+                      (t
+                       (setq sent payload)
+                       '((ok . t) (edit . ((text . "x")))))))))
+          (ksav-table-edit (car pair)))
+        (should (= (if (eq (cdr pair) 'row) 2 1)
+                   (alist-get 'index sent)))))))
+
 ;;;; ------------------------------------------------------------- refusals
 
 (ert-deftest ksav-a-refusal-keeps-the-engines-own-words ()

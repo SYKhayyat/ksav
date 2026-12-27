@@ -534,7 +534,19 @@ header row, the column widths — and the buffer takes the edit it answers with.
                           nil t)))
   (let* ((text (ksav-doc--text))
          (pos (ksav-doc--offset text (point)))
-         (answer (ksav-ask "tableedit" `((text . ,text) (pos . ,pos) (op . ,op)))))
+         ;; `insert-row' and `insert-column' insert after `index', and the
+         ;; engine's default is 0 — so without this the row went after the
+         ;; first row and the column after the first column, wherever the caret
+         ;; was. Ask where the caret is first, and hand that row or column over.
+         (index (when (member op '("insert-row" "insert-column"))
+                  (let ((at (ksav-ask "tableedit" `((text . ,text) (pos . ,pos) (op . "at")))))
+                    (let ((where (if (equal op "insert-row")
+                                     (alist-get 'row at)
+                                   (alist-get 'col at))))
+                      (and (integerp where) where)))))
+         (answer (ksav-ask "tableedit"
+                           `((text . ,text) (pos . ,pos) (op . ,op)
+                             ,@(if index `((index . ,index)) nil)))))
     (unless (ksav-doc--apply answer text)
       (message "Ksav: %s did nothing — the caret is not in a table" op))))
 

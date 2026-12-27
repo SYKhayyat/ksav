@@ -1113,6 +1113,10 @@ struct TableInfo {
     cells: Vec<TableCell>,
     options: Vec<String>,
     names: TableNames,
+    /// Non-whitespace text in the table's arguments or bracketed body that is
+    /// not part of any cell or option (#578). A re-render would drop it, so
+    /// the structural edits refuse while this is present.
+    stranded: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -1184,6 +1188,26 @@ fn arg_top_level_colon(text: &str, facts: &Facts, from: usize, to: usize) -> Opt
     None
 }
 
+/// The text in `[from, to)` that lies outside every covered range: a cell's
+/// command and anything the writer put beside it. Commas and whitespace are
+/// the table's own separators, not the writer's words.
+fn table_text_outside(doc: &str, from: usize, to: usize, covered: &[(usize, usize)]) -> String {
+    let to = to.min(doc.len());
+    let from = from.min(to);
+    let mut out = String::new();
+    for (i, c) in doc[from..to].char_indices() {
+        let at = from + i;
+        if covered.iter().any(|&(a, b)| at >= a && at < b) {
+            continue;
+        }
+        if c.is_whitespace() || c == ',' {
+            continue;
+        }
+        out.push(c);
+    }
+    out
+}
+
 fn table_at(doc: &str, facts: &Facts, ns: &[Node], pos: usize) -> Option<TableInfo> {
     let found = ns
         .iter()
@@ -1195,6 +1219,7 @@ fn table_at(doc: &str, facts: &Facts, ns: &[Node], pos: usize) -> Option<TableIn
     let mut widths: Option<Vec<String>> = None;
     let mut cols = found.cols.max(1);
     let mut cols_name = None;
+    let mut stranded = String::new();
     // Cell calls by their first byte, so a wide table's every argument is a
     // lookup and not a scan over every child. `tableedit at` runs on each
     // caret move, and a six-hundred-row table has twelve hundred of these.
@@ -1232,6 +1257,11 @@ fn table_at(doc: &str, facts: &Facts, ns: &[Node], pos: usize) -> Option<TableIn
                     }
                 } else if let Ok(n) = val.parse::<usize>() {
                     cols = n.max(1);
+                } else {
+                    // `עמודות: א` is not a count the model can keep; the
+                    // re-render would replace it with a number and lose the
+                    // writer's letter (#578).
+                    stranded.push_str(val.trim());
                 }
             } else {
                 options.push(arg.to_string());
@@ -1268,6 +1298,10 @@ fn table_at(doc: &str, facts: &Facts, ns: &[Node], pos: usize) -> Option<TableIn
                     extra,
                     raw: None,
                 });
+                // Anything the writer put in this argument beside the cell
+                // (`תא[ב]א תא[ג]`) is not a cell, and the re-render used to drop
+                // it (#578). Remember it so the edit can refuse by name.
+                stranded.push_str(&table_text_outside(doc, a, b, &[(c.from, c.to)]));
             }
             continue;
         }
@@ -1296,6 +1330,7 @@ fn table_at(doc: &str, facts: &Facts, ns: &[Node], pos: usize) -> Option<TableIn
     // child nodes, and leave them out and the first edit replaces the body
     // with an empty table.
     let mut seen: std::collections::HashSet<usize> = cells.iter().map(|c| c.from).collect();
+    let mut body_cells: Vec<(usize, usize)> = Vec::new();
     for &ci in &found.children {
         let c = &ns[ci];
         if !seen.insert(c.from) {
@@ -1306,6 +1341,7 @@ fn table_at(doc: &str, facts: &Facts, ns: &[Node], pos: usize) -> Option<TableIn
             continue;
         }
         if let Role::Cell { header, span, .. } = c.role {
+            body_cells.push((c.from, c.to));
             let body = c
                 .bodies
                 .first()
@@ -1335,6 +1371,9 @@ fn table_at(doc: &str, facts: &Facts, ns: &[Node], pos: usize) -> Option<TableIn
                 raw: None,
             });
         }
+    }
+    for &(a, b) in &found.bodies {
+        stranded.push_str(&table_text_outside(doc, a, b, &body_cells));
     }
     cells.sort_by_key(|c| c.from);
     let en = crate::docnodes::lang_of(&found.name) == "en";
@@ -1377,6 +1416,11 @@ fn table_at(doc: &str, facts: &Facts, ns: &[Node], pos: usize) -> Option<TableIn
         cells,
         options,
         names,
+        stranded: if stranded.is_empty() {
+            None
+        } else {
+            Some(stranded)
+        },
     })
 }
 
@@ -2056,6 +2100,18 @@ fn table_can(t: &TableInfo, g: &Geometry, v: &Value, pos: usize) -> bool {
     }
 }
 
+/// A bilingual reason naming the text outside the table's cells that a
+/// re-render would otherwise drop (#578).
+fn stranded_refusal(t: &TableInfo) -> Option<String> {
+    let stranded = t.stranded.as_ref()?;
+    let count = stranded.chars().count();
+    let snip: String = stranded.chars().take(40).collect();
+    let ell = if count > 40 { "…" } else { "" };
+    Some(format!(
+        "לא ניתן לערוך את הטבלה כי יש טקסט מחוץ לתאים שעומד בדרך: \"{snip}{ell}\" · cannot edit the table: text outside its cells is in the way: \"{snip}{ell}\""
+    ))
+}
+
 /// `tableedit`: the table around a caret, its grid, and every structural edit —
 /// `at`, `row`, `col`, `insert-row`, `delete-row`, `move-row`, `insert-column`,
 /// `delete-column`, `move-column`, `toggle-header`, `merge`, `split`,
@@ -2157,6 +2213,15 @@ pub fn tableedit_request(input: &str) -> Reply {
             let Some(t) = table else {
                 return Reply::ok(json!({ "edit": Value::Null }));
             };
+            // A re-render rewrites the whole table from its parsed cells. Text
+            // stranded between cells is not a cell, and the re-render used to
+            // drop it (#578); refuse by name instead of losing it. `delete`
+            // removes the table on purpose, text and all.
+            if op != "delete" {
+                if let Some(why) = stranded_refusal(&t) {
+                    return Reply::fail(why);
+                }
+            }
             let index = v.get("index").and_then(Value::as_i64).unwrap_or(0) as i32;
             let by = v.get("by").and_then(Value::as_i64).unwrap_or(1) as i32;
             let grid_pos = grid_pos(&t).unwrap_or((0, 0));
@@ -2210,6 +2275,9 @@ pub fn tableedit_request(input: &str) -> Reply {
             let Some(t) = table else {
                 return Reply::ok(json!({ "edit": Value::Null }));
             };
+            if let Some(why) = stranded_refusal(&t) {
+                return Reply::fail(why);
+            }
             let g = geom.clone().unwrap();
             let out = match op {
                 "set-width" => {

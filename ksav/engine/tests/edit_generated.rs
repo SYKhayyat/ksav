@@ -191,9 +191,22 @@ fn keeps_words(service: &str, op: &str) -> bool {
             op,
             "add" | "split" | "break" | "para" | "indent" | "outdent"
         ),
-        // The table writer re-renders the parsed grid, so raw text stranded
-        // between cells of a malformed table is not part of the model it keeps.
-        "tableedit" => false,
+        // The table re-renderer must keep the writer's words: the operations
+        // that only restructure answer with an edit that keeps them, or refuse
+        // with a reason (#578). `delete-row`, `delete-column` and `delete`
+        // remove cells on purpose, `merge`/`split` rewrite two cell commands
+        // into one (or back) so command letters change, and `move-row`/
+        // `move-column` reorder the cells, so the letter order changes; those
+        // are left out.
+        "tableedit" => matches!(
+            op,
+            "insert-row"
+                | "insert-column"
+                | "toggle-header"
+                | "set-width"
+                | "equal-columns"
+                | "auto-columns"
+        ),
         "headingedit" => matches!(op, "promote" | "demote"),
         // `defer`/`inline` move a note body to the end of the document, so the
         // letters are all kept but not in the original order; no order oracle.
@@ -352,4 +365,60 @@ fn mutated_documents_through_the_editing_services_are_verdicts() {
     }
     assert!(checked >= 10, "the grid shrank to {checked}");
     println!("{checked} mutated documents; {exports} exports, all verdicts");
+}
+
+/// #578: a table such as `#טבלה(עמודות: 2, תא[ב]א תא[ג])` carries text stranded
+/// between its cells. Any operation that re-renders the table must keep that
+/// text or refuse with a bilingual reason naming it; it may never drop it.
+#[test]
+fn table_re_render_keeps_or_refuses_text_outside_cells() {
+    let doc = "#טבלה(עמודות: 2, תא[ב]א תא[ג])\n";
+    for op in [
+        "insert-row",
+        "move-row",
+        "insert-column",
+        "move-column",
+        "toggle-header",
+        "merge",
+        "split",
+        "set-width",
+        "equal-columns",
+        "auto-columns",
+    ] {
+        let req = json!({ "text": doc, "op": op, "pos": 0, "row": 0, "col": 0, "index": 0, "by": 1, "width": "1fr" });
+        let answer = call("tableedit", &req);
+        if answer["ok"] == true {
+            let text = answer["edit"]["text"].as_str().unwrap_or("");
+            assert!(
+                keeps_letters(doc, text),
+                "tableedit/{op} dropped the stranded text: {text:?}"
+            );
+        } else {
+            let reason = answer["error"].as_str().unwrap_or("");
+            assert!(
+                !reason.trim().is_empty(),
+                "tableedit/{op} refused with no reason: {answer}"
+            );
+            assert!(
+                reason.contains('א') && !reason.is_ascii(),
+                "tableedit/{op} refusal does not name the text or is not bilingual: {reason:?}"
+            );
+        }
+    }
+
+    // The balanced, well-formed table still edits and keeps its words.
+    let good = "#טבלה(עמודות: 2, תא[א], תא[ב],)\n";
+    let answer = call(
+        "tableedit",
+        &json!({ "text": good, "op": "insert-row", "pos": 0, "index": 0 }),
+    );
+    assert_eq!(
+        answer["ok"], true,
+        "insert-row on a sound table refused: {answer}"
+    );
+    let text = answer["edit"]["text"].as_str().unwrap_or("");
+    assert!(
+        keeps_letters(good, text),
+        "a sound table lost text: {text:?}"
+    );
 }

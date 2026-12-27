@@ -1430,6 +1430,10 @@ const GENERATED_FILES: &[&str] = &[
     "ksav.sty",
     "ksav-fonts.tex",
     "ksav-env.tex",
+    // The Lua sandbox the job's `ksav.sty` runs with `dofile` (#292). An image
+    // or font written under this name replaces it, and the document's own Lua
+    // then runs unconfined.
+    "ksav-sandbox.lua",
 ];
 
 /// The name a document's image is handed to LaTeX under.

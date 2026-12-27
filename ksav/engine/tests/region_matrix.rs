@@ -26,8 +26,6 @@
 //! A hang is caught by the suite's own timeout rather than here, which is the
 //! honest place for it: a test that waits for a hang is a test that hangs.
 
-mod common;
-
 use ksav_engine::{probe, DocConfig};
 
 /// The keys of `#let _rg_own = (…)`, read out of the prelude.

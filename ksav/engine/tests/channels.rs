@@ -16,9 +16,7 @@
 //! spellings, and `every_one_of_the_eighteen_expresses_in_the_model` is the
 //! fence that says the model covers them.
 
-mod common;
-
-use common::{render, text};
+use crate::common::{render, text};
 use ksav_engine::probe;
 use ksav_engine::DocConfig;
 

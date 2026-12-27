@@ -37,9 +37,7 @@
 //! `every_hunk_of_the_patch_is_in_the_vendored_source` until the patch is
 //! re-applied to the new crate.
 
-mod common;
-
-use common::repo::{field, normalise, root, shown, uncommented};
+use crate::common::repo::{field, normalise, root, shown, uncommented};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};

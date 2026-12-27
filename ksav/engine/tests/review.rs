@@ -5,8 +5,7 @@
 //! useful claim about a tracked change — the whole feature is *which words are
 //! on the paper in which view*.
 
-mod common;
-use common::text;
+use crate::common::text;
 
 use ksav_engine::probe::{self, TextRun};
 use ksav_engine::DocConfig;

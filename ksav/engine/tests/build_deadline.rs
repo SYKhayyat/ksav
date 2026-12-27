@@ -12,6 +12,7 @@ use serde_json::{json, Value};
 /// deadline at all.
 #[test]
 fn a_runaway_typst_export_is_abandoned_at_the_compile_deadline() {
+    let _env = crate::env_lock();
     std::env::set_var("KSAV_COMPILE_TIMEOUT_MS", "300");
     let svc = ksav_engine::services::find("build").expect("the build service exists");
     let body = json!({

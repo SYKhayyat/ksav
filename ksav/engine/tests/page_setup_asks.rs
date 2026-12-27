@@ -19,9 +19,7 @@
 //! all three are claims about where letters end up. A test that asserts the
 //! `format!` produced `יישור: "center"` would pass on a prelude that ignores it.
 
-mod common;
-
-use common::{render, render_with, text, visual_lines};
+use crate::common::{render, render_with, text, visual_lines};
 use ksav_engine::probe;
 use ksav_engine::DocConfig;
 
@@ -29,7 +27,7 @@ use ksav_engine::DocConfig;
 fn centre_of(body: &str, cfg: &DocConfig, needle: &str) -> f64 {
     let runs = render_with(body, cfg);
     let lines = visual_lines(&runs);
-    let l = common::line_with(&lines, needle);
+    let l = crate::common::line_with(&lines, needle);
     let left = l.runs.iter().map(|r| r.x).fold(f64::MAX, f64::min);
     let right = l
         .runs

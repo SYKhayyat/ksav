@@ -18,6 +18,7 @@ use ksav_engine::pagesvg::threads_for;
 
 #[test]
 fn the_thread_count_is_a_knob_and_a_cap() {
+    let _env = crate::env_lock();
     std::env::set_var("KSAV_SVG_THREADS", "1");
     assert_eq!(threads_for(64), 1, "the knob did not take");
 

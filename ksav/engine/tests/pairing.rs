@@ -39,9 +39,7 @@
 //!    caused this — `run(context)` — rather than against the symptom, because
 //!    any future return to that form brings the whole finding back with it.
 
-mod common;
-
-use common::repo::{root, shown};
+use crate::common::repo::{root, shown};
 use std::path::{Path, PathBuf};
 
 /// Where the shell lives.
@@ -67,6 +65,7 @@ fn endpoints(dir: &Path) -> Vec<String> {
 
 #[test]
 fn closing_the_desk_withdraws_the_endpoint() {
+    let _env = crate::env_lock();
     // A pairing directory of this test's own. `GIRSA_POST_HOME` is the variable
     // `girsa-post` reads first, and it is the only reason this can run at all
     // without disturbing a Ksav the person running the tests has open.
@@ -110,6 +109,7 @@ fn closing_the_desk_withdraws_the_endpoint() {
 
 #[test]
 fn the_shell_keeps_a_moment_to_stop_in() {
+    let _env = crate::env_lock();
     let root = root();
     let path = shell(&root);
     let text = std::fs::read_to_string(&path).expect("the shell's lib.rs is readable");
@@ -142,6 +142,7 @@ fn the_shell_keeps_a_moment_to_stop_in() {
 
 #[test]
 fn nothing_in_the_shell_is_deliberately_leaked() {
+    let _env = crate::env_lock();
     let root = root();
     let path = shell(&root);
     let text = std::fs::read_to_string(&path).expect("the shell's lib.rs is readable");

@@ -68,6 +68,7 @@ fn header_value<'a>(answer: &'a str, name: &str) -> Option<&'a str> {
 /// and every native service was unreachable from the dev server.
 #[test]
 fn a_preflight_allows_the_token_header_the_server_demands() {
+    let _env = crate::env_lock();
     let port = server();
     let answer = exchange(
         port,
@@ -99,6 +100,7 @@ fn a_preflight_allows_the_token_header_the_server_demands() {
 /// a `.ksav` file (#437).
 #[test]
 fn a_request_body_that_starts_with_a_byte_order_mark_is_still_a_request() {
+    let _env = crate::env_lock();
     let port = server();
     let body = "\u{feff}{\"body\": \"שלום\"}";
     let request = format!(
@@ -130,6 +132,7 @@ fn a_request_body_that_starts_with_a_byte_order_mark_is_still_a_request() {
 /// answered and the worker never came back.
 #[test]
 fn a_runaway_typst_export_is_abandoned_at_the_compile_deadline() {
+    let _env = crate::env_lock();
     // The budget the server reads, set for this one test. It is the only test in
     // this binary that looks at the deadline, and the variable is removed again
     // before the test returns.

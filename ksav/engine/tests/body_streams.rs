@@ -40,9 +40,7 @@
 //!    and bands that would leave the text nowhere to be. Each of those used to
 //!    be a plausible-looking page.
 
-mod common;
-
-use common::{render, render_with, text};
+use crate::common::{render, render_with, text};
 use ksav_engine::probe::{self, TextRun};
 
 /// A stream in the body, beside the text: the arrangement the issue is about.

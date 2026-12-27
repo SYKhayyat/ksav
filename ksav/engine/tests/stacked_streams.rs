@@ -25,9 +25,7 @@
 //! 5. The three refusals: no size, a band taller than the text area, a width
 //!    and a height together, and bands on two edges at once.
 
-mod common;
-
-use common::{render, render_with, text};
+use crate::common::{render, render_with, text};
 use ksav_engine::probe::{self, TextRun};
 
 /// A stream under the text: the arrangement #43 is about.

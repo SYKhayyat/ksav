@@ -12,8 +12,7 @@
 //! None of that shows up in a compile check — every one of those documents
 //! compiled cleanly. These assertions read the laid-out page.
 
-mod common;
-use common::{render_with, text};
+use crate::common::{render_with, text};
 
 use ksav_engine::DocConfig;
 

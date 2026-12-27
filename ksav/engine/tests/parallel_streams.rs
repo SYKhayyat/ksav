@@ -44,9 +44,7 @@
 //!    its first anchor landed on is not continuing, and a fixture that only
 //!    reaches one page cannot see the difference between that and the feature.
 
-mod common;
-
-use common::render;
+use crate::common::render;
 use ksav_engine::probe::TextRun;
 
 /// Two streams side by side — the arrangement #77 was measured with, and the

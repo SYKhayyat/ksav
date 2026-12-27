@@ -17,8 +17,7 @@
 //! future Typst decided otherwise, every fold in every sefer would silently
 //! start splitting paragraphs.
 
-mod common;
-use common::{page_text, render, visual_lines};
+use crate::common::{page_text, render, visual_lines};
 
 /// What the editor writes. Kept as constants so this file and `hiding.ts`
 /// cannot drift apart in silence — the app suite reads these very lines.

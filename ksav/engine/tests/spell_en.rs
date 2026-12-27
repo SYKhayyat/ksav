@@ -13,7 +13,6 @@
 //! typo a great many places to hide, so `ordinary_typos_are_still_caught` is as
 //! load-bearing as anything else in this file.
 
-mod common;
 use ksav_engine::spell::{self, english, hebrew, Checker, Language};
 
 /// The bundled English lexicon, parsed **once** for the whole binary.
@@ -178,7 +177,7 @@ fn neither_starter_document_opens_covered_in_squiggles() {
     let english = en();
     let checker = Checker::new(Some(&he), Some(english));
     for name in ["STARTER_HE", "STARTER_EN"] {
-        let body = common::starter_literal(source, name);
+        let body = crate::common::starter_literal(source, name);
         let flagged: Vec<String> = checker.check(&body).into_iter().map(|m| m.word).collect();
         assert!(
             flagged.is_empty(),

@@ -2,6 +2,9 @@
 name = "ksav-engine"
 version = "0.1.1"
 edition = "2021"
+# One integration test binary instead of one per file under tests/.
+# 124 separate binaries statically linked the whole Typst compiler each.
+autotests = false
 description = "Hebrew-first typesetting engine built on real Typst compilation"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/SYKhayyat/ksav"
@@ -15,6 +18,14 @@ path = "src/lib.rs"
 [[bin]]
 name = "ksav"
 path = "src/main.rs"
+
+[[test]]
+name = "main"
+path = "tests/main.rs"
+
+[[test]]
+name = "isolated"
+path = "tests/isolated.rs"
 
 [dependencies]
 # The one lexer: `ksav-lex` is the lexical core of `src/scan.rs`, shared with

@@ -614,7 +614,7 @@ export const CHECKS = [
     cwd: "engine",
     needs: { bin: "lualatex" },
     env: { KSAV_REQUIRE_TEX: "1" },
-    command: ["cargo", "test", "--test", "latex"],
+    command: ["cargo", "test", "--test", "main", "--", "latex::"],
     releasable: true,
     why: "A writer whose output no TeX ever ran is a writer of plausible-looking text.",
   },

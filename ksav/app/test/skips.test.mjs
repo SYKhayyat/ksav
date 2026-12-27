@@ -277,6 +277,7 @@ export async function run() {
   const runner = readFileSync(path.join(ROOT, "ksav/app/test/run.mjs"), "utf8");
   ok(
     "the editor runner still fails a file that asserted nothing",
-    runner.includes("ASSERTED NOTHING") && runner.includes("silent.length ? 1 : 0"),
+    runner.includes("ASSERTED NOTHING") &&
+      /process\.exit\([^\n]*silent\.length[^\n]*\? 1 : 0\)/u.test(runner),
   );
 }

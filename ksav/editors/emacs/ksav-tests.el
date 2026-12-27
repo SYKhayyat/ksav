@@ -454,6 +454,36 @@ compile at all."
       (should (equal request '((body . "שלום.\n"))))
       (should (= 0 (ksav--preamble-lines))))))
 
+(ert-deftest ksav-request-is-the-whole-document-even-when-narrowed ()
+  "Narrowing, as `ksav-narrow-to-notes' does, must not send only the notes.
+`buffer-substring-no-properties' respects the visible region, so compiling or
+saving a narrowed buffer used to read only the narrowed part."
+  (with-temp-buffer
+    (ksav-mode)
+    (insert "א\n#הערה[ב]\nג\n")
+    (goto-char (point-min))
+    (search-forward "ב")
+    (narrow-to-region (line-beginning-position) (line-end-position))
+    (should (equal (alist-get 'body (ksav-request)) "א\n#הערה[ב]\nג\n"))))
+
+(ert-deftest ksav-saving-a-narrowed-buffer-keeps-the-whole-document ()
+  "A narrowed buffer saves the whole body, not just what is visible."
+  (ksav-tests--in-a-file
+   ksav-tests--wrapped
+   (lambda (file)
+     (goto-char (point-min))
+     (search-forward "#כותרת1")
+     (narrow-to-region (line-beginning-position) (line-end-position))
+     (set-buffer-modified-p t)
+     (save-buffer)
+     (widen)
+     (let* ((on-disk (with-temp-buffer
+                       (let ((coding-system-for-read 'utf-8))
+                         (insert-file-contents file))
+                       (buffer-string)))
+            (v (json-parse-string on-disk :object-type 'alist)))
+       (should (equal (alist-get 'body v) "#כותרת1[פרק א]\n\nשלום.\n"))))))
+
 (ert-deftest ksav-a-diagnostic-names-the-writers-line ()
   "The engine counts lines in what it was sent, and says so.
 A document with a two-line preamble in front of it reports line 5 for the
@@ -592,6 +622,29 @@ a hide silently changed nothing."
       (should (string= "טקסט" (buffer-string)))
       (should (string-match-p "כאן אין רשימה" said)))))
 
+(ert-deftest ksav-a-table-insert-happens-at-the-caret-row-and-column ()
+  "`tableedit' inserts after the `index' it is given, and the default is 0.
+`ksav-table-edit' sent no index at all, so `insert-row' always inserted after
+the first row and `insert-column' after the first column, wherever the caret
+was. The caret's own row and column are asked of the engine and sent with the
+operation."
+  (dolist (pair '(("insert-row" . row) ("insert-column" . col)))
+    (with-temp-buffer
+      (insert "#טבלה(תא[א], תא[ב])")
+      (goto-char (point-min))
+      (let ((sent nil))
+        (cl-letf (((symbol-function 'ksav-ask)
+                   (lambda (_service payload)
+                     (cond
+                      ((equal (alist-get 'op payload) "at")
+                       '((ok . t) (row . 2) (col . 1)))
+                      (t
+                       (setq sent payload)
+                       '((ok . t) (edit . ((text . "x")))))))))
+          (ksav-table-edit (car pair)))
+        (should (= (if (eq (cdr pair) 'row) 2 1)
+                   (alist-get 'index sent)))))))
+
 ;;;; ------------------------------------------------------------- refusals
 
 (ert-deftest ksav-a-refusal-keeps-the-engines-own-words ()
@@ -724,6 +777,67 @@ kernel of a Hebrew document."
     (should (= 4 (ksav-preview--character-column)))
     (forward-char 1)                 ; after the astral character
     (should (= 5 (ksav-preview--character-column)))))
+
+(ert-deftest ksav-reveal-and-places-count-absolute-lines-under-narrowing ()
+  "A narrowed buffer still speaks of lines in the whole document.
+The engine counts lines in the body it is sent, and that body is the whole
+buffer; `line-number-at-pos' counts from the start of the narrowed region
+unless told otherwise."
+  (let ((sent nil))
+    (with-temp-buffer
+      (ksav-mode)
+      (insert "line 1\nline 2\nline 3\nline 4\n")
+      (narrow-to-region (save-excursion (goto-char (point-min)) (forward-line 2) (point))
+                        (point-max))
+      (goto-char (point-min))
+      (cl-letf (((symbol-function 'ksav-call)
+                 (lambda (service payload)
+                   (cond
+                    ((equal service "reveal")
+                     (setq sent payload)
+                     '((ok . t) (points . (((page . 0) (x_pt . 1) (y_pt . 1))))))
+                    ((equal service "compile") '((ok . t) (pages_svg . ())))
+                    (t '((ok . t)))))))
+        (ksav-reveal))
+      (should (= 3 (alist-get 'line sent)))))
+  (let ((sent nil))
+    (with-temp-buffer
+      (ksav-mode)
+      (insert "line 1\nline 2\nline 3\nline 4\n")
+      (narrow-to-region (save-excursion (goto-char (point-min)) (forward-line 2) (point))
+                        (point-max))
+      (goto-char (point-min))
+      (cl-letf (((symbol-function 'ksav-call)
+                 (lambda (service payload)
+                   (when (equal service "places")
+                     (setq sent payload)
+                     '((ok . t) (places . (1)))))))
+        (ksav-places))
+      (should (= 3 (alist-get 'line sent))))))
+
+(ert-deftest ksav-spell-and-refresh-read-the-whole-document-when-narrowed ()
+  "Checking spelling or refreshing sources on a narrowed buffer checks it all.
+`buffer-string' respects the visible region, as `ksav-narrow-to-notes' makes
+it, so both sent only the notes."
+  (let ((spelled nil)
+        (refreshed nil))
+    (with-temp-buffer
+      (ksav-mode)
+      (insert "א\nשגוי\nג\n")
+      (narrow-to-region (save-excursion (goto-char (point-min)) (forward-line) (point))
+                        (save-excursion (goto-char (point-max)) (forward-line -1) (point)))
+      (cl-letf (((symbol-function 'ksav-call)
+                 (lambda (_service payload)
+                   (setq spelled (alist-get 'text payload))
+                   '((ok . t) (misspellings . nil))))
+                ((symbol-function 'ksav-ask)
+                 (lambda (_service payload)
+                   (setq refreshed (alist-get 'markup payload))
+                   '((ok . t) (quotes . nil)))))
+        (ksav-spell-buffer)
+        (ksav-refresh-sources)))
+    (should (equal spelled "א\nשגוי\nג\n"))
+    (should (equal refreshed "א\nשגוי\nג\n"))))
 
 (ert-deftest ksav-format-to-says-what-the-conversion-could-not-keep ()
   "The engine's export warnings are shown, not swallowed.

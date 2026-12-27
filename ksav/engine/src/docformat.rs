@@ -2399,9 +2399,17 @@ fn from_org(text: &str) -> Value {
         }
         let cols = table.0.iter().map(Vec::len).max().unwrap_or(0);
         let mut cells: Vec<String> = Vec::new();
-        for row in &table.0 {
+        for (r, row) in table.0.iter().enumerate() {
             for c in 0..cols {
-                cells.push(format!("תא[{}]", row.get(c).cloned().unwrap_or_default()));
+                let command = if table.1 && r == 0 {
+                    "כותרת_תא"
+                } else {
+                    "תא"
+                };
+                cells.push(format!(
+                    "{command}[{}]",
+                    row.get(c).cloned().unwrap_or_default()
+                ));
             }
         }
         let mut grid: Vec<String> = Vec::new();
@@ -3477,7 +3485,23 @@ mod tests {
         assert!(body.contains("#הערה[tight]ב"), "{body}");
     }
 
-    /// A value out of the Org file never becomes live markup on the way in.
+    /// Org marks a table's header row with a rule after it. The rule is
+    /// reported as dropped, but the header cells it marked are still header
+    /// cells and have to keep their command.
+    #[test]
+    fn an_org_table_header_row_keeps_its_header_cells() {
+        let org = "| a | b |\n|---+---|\n| c | d |\n";
+        let body = convert("org", "ksav", org)["body"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(body.contains("כותרת_תא[a]"), "{body}");
+        assert!(body.contains("כותרת_תא[b]"), "{body}");
+        assert!(body.contains("תא[c]") && body.contains("תא[d]"), "{body}");
+        assert!(!body.contains("כותרת_תא[c]"), "{body}");
+    }
+
+    /// A value out of the Org file never becomes live markup on the way in.    /// A value out of the Org file never becomes live markup on the way in.
     ///
     /// The importer wraps converted text in `#שער[…]`, `#הערה[…]`,
     /// `#ציטוט[…]` and the rest (prohibition: issue 50), and every one of those

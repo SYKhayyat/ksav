@@ -167,3 +167,37 @@ fn marks_scales_with_the_marks_not_their_square() {
     });
     assert_linear("marks", 600, 2_400, small_time, large_time);
 }
+
+fn deferred_notes(notes: usize) -> String {
+    let mut text = String::new();
+    for i in 0..notes {
+        text.push_str(&format!("טקסט {i} #הערה_בשם(\"{i}\") "));
+    }
+    for i in 0..notes {
+        text.push_str(&format!("
+#גוף_הערה(\"{i}\")[הערה {i} ועוד]"));
+    }
+    text
+}
+
+#[test]
+fn deferred_export_scales_with_the_notes_not_their_square() {
+    let _quiet = crate::timing_lock();
+    let small = deferred_notes(2_000);
+    let large = deferred_notes(8_000);
+    let small_time = fastest(3, || {
+        let answer = call(
+            "format",
+            json!({ "from": "ksav", "to": "markdown", "text": small }),
+        );
+        assert_eq!(answer["ok"], true, "{answer}");
+    });
+    let large_time = fastest(3, || {
+        let answer = call(
+            "format",
+            json!({ "from": "ksav", "to": "markdown", "text": large }),
+        );
+        assert_eq!(answer["ok"], true, "{answer}");
+    });
+    assert_linear("deferred export", 2_000, 8_000, small_time, large_time);
+}

@@ -14,7 +14,7 @@ import { foldService, codeFolding } from "@codemirror/language";
 import { FOLD_OPEN, FOLD_CLOSE } from "./hiding";
 import { bracketAnalysis } from "./edits";
 import { t } from "./i18n";
-import { narrowedTo, setLeaderCaret, setNarrow, showsAny, showsWithin, type Span } from "./narrowing";
+import { narrowAnswered, narrowedTo, setLeaderCaret, setNarrow, showsAny, showsWithin, type Span } from "./narrowing";
 import { MARKUP_ESCAPES, bothSpellings, withAliases } from "./engine.gen";
 import {
   DEFER_BODY_COMMANDS,
@@ -2278,7 +2278,7 @@ export const proseMode = StateField.define<ProseValue>({
     if (prev.basis.index !== indexGeneration()) return proseDecorations(tr.state);
     if (tr.docChanged) return redrawn(prev, tr.state) ?? proseDecorations(tr.state);
     // A box narrowed to other notes shows other bodies open.
-    if (tr.effects.some((e) => e.is(drawProseReveal) || e.is(setNarrow))) return proseDecorations(tr.state);
+    if (tr.effects.some((e) => e.is(drawProseReveal) || e.is(setNarrow) || e.is(narrowAnswered))) return proseDecorations(tr.state);
     // So does a list of the notes on the note the body's caret is in, when
     // that caret goes to another note: the drawing holds only what is in the
     // bodies shown, and these are other bodies.

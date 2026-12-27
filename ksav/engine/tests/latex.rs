@@ -1488,6 +1488,36 @@ fn image_names_are_plain_unique_and_never_a_generated_file() {
     );
 }
 
+/// The Lua sandbox script is a generated build file too: an image or a font
+/// called `ksav-sandbox.lua` must not be written over it under that name.
+#[test]
+fn the_lua_sandbox_script_cannot_be_taken_by_a_document_file() {
+    let assets = Assets {
+        files: vec![ksav_engine::assets::Asset {
+            name: "ksav-sandbox.lua".to_owned(),
+            bytes: std::sync::Arc::new(b"-- replaced".to_vec()),
+        }],
+        fonts: vec![ksav_engine::assets::Asset {
+            name: "ksav-sandbox.lua".to_owned(),
+            bytes: std::sync::Arc::new(b"-- replaced".to_vec()),
+        }],
+    };
+    let files = latex::source_files(
+        &Document::read("שלום\n", &DocConfig::default(), &assets),
+        &assets,
+    );
+    let sandbox: Vec<_> = files
+        .iter()
+        .filter(|(n, _)| n == "ksav-sandbox.lua")
+        .collect();
+    assert_eq!(sandbox.len(), 1, "only the generated sandbox script");
+    let text = String::from_utf8_lossy(&sandbox[0].1);
+    assert!(
+        text.contains("KSAV_TEX_JOB_DIR"),
+        "the sandbox script is the writer's, not the document's: {text}"
+    );
+}
+
 /// #292: a document's own Lua cannot open a file in a restricted build.
 #[test]
 fn a_latex_escape_cannot_open_a_file() {

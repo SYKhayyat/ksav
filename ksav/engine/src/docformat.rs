@@ -2438,17 +2438,7 @@ fn from_org(text: &str) -> Value {
                 body.push(lines[j].clone());
                 j += 1;
             }
-            let converted: Vec<String> = body
-                .iter()
-                .map(|l| {
-                    let raw = ctx.raw_ksav(l);
-                    escape_marked(&raw)
-                })
-                .collect();
             let block = match begin.as_str() {
-                "quote" => format!("#ציטוט[\n{}\n]", converted.join("\n")),
-                "center" => format!("#מרכז[{}]", converted.join("#מעבר_שורה\n")),
-                "verse" => converted.join("#מעבר_שורה\n"),
                 "src" | "example" => format!(
                     "#קוד[{}]",
                     body.iter()
@@ -2456,9 +2446,28 @@ fn from_org(text: &str) -> Value {
                         .collect::<Vec<_>>()
                         .join("#מעבר_שורה\n")
                 ),
-                other => {
-                    ctx.drop_(&format!("#+begin_{other} blocks"));
-                    converted.join("\n")
+                _ => {
+                    // Only blocks whose text is prose get the inline reader.
+                    // Running it over code or an unknown block resolved and
+                    // marked footnotes that only appeared as code, so a real
+                    // definition elsewhere was treated as already cited and
+                    // vanished from the document.
+                    let converted: Vec<String> = body
+                        .iter()
+                        .map(|l| {
+                            let raw = ctx.raw_ksav(l);
+                            escape_marked(&raw)
+                        })
+                        .collect();
+                    match begin.as_str() {
+                        "quote" => format!("#ציטוט[\n{}\n]", converted.join("\n")),
+                        "center" => format!("#מרכז[{}]", converted.join("#מעבר_שורה\n")),
+                        "verse" => converted.join("#מעבר_שורה\n"),
+                        other => {
+                            ctx.drop_(&format!("#+begin_{other} blocks"));
+                            converted.join("\n")
+                        }
+                    }
                 }
             };
             out.push(block);
@@ -3270,6 +3279,19 @@ mod tests {
             .to_string();
         assert!(table.contains(r"א \| ב"), "{table}");
         assert!(!table.contains(r"א \\|"), "{table}");
+    }
+
+    /// Code and example blocks are literal text. Running the prose reader over
+    /// them resolved a `[fn:1]` that was only source code and marked the real
+    /// definition as cited, so the note disappeared from the imported document.
+    #[test]
+    fn a_footnote_marker_inside_a_code_block_is_not_a_citation() {
+        let org = "#+begin_src\n[fn:1]\n#+end_src\n\nbody[fn:1]\n\n[fn:1] note\n";
+        let answer = convert("org", "ksav", org);
+        let body = answer["body"].as_str().unwrap();
+        assert!(body.contains(r"#קוד[\[fn:1\]]"), "{body}");
+        assert!(body.contains("#הערה[note]"), "{body}");
+        assert!(body.contains("body#הערה[note]"), "{body}");
     }
 
     /// An unterminated property drawer is malformed, but the words after it

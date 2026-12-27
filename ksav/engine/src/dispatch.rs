@@ -90,6 +90,33 @@ pub fn compile_slots() -> usize {
 pub(crate) static IN_FLIGHT: std::sync::atomic::AtomicUsize =
     std::sync::atomic::AtomicUsize::new(0);
 
+/// Compiles that overran their deadline and are still running, detached, right
+/// now.
+///
+/// Typst has no interruption, so an abandoned layout keeps running until it
+/// finishes on its own — and it keeps allocating for that whole time. Letting a
+/// second layout start while the first is still alive multiplied the memory a
+/// runaway could hold by the number of pool workers: a `ksav serve` driven by a
+/// runaway document reached 31 GB and took the machine out of memory (#527).
+///
+/// So only one abandoned layout may be alive at a time. While it is, a new
+/// layout is refused immediately with a sentence that says why, instead of
+/// stacking another runaway on top of it. The count returns to zero as soon as
+/// the abandoned work truly ends, or unwinds.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) static ABANDONED: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
+
+/// How many abandoned layouts are still running in the background.
+///
+/// Public so a test can wait for one to drain, and so a status surface can ask
+/// without reaching into the module's statics.
+#[cfg(not(target_arch = "wasm32"))]
+#[must_use]
+pub fn abandoned_compiles() -> usize {
+    ABANDONED.load(std::sync::atomic::Ordering::SeqCst)
+}
+
 /// One compile slot, given back when the compile ends — by returning or by
 /// unwinding.
 #[cfg(not(target_arch = "wasm32"))]
@@ -99,6 +126,28 @@ struct Slot;
 impl Drop for Slot {
     fn drop(&mut self) {
         IN_FLIGHT.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+/// The abandoned-work counter, released when the detached compile ends — by
+/// returning or by unwinding.
+///
+/// `state` is shared with the waiter: `0` running, `1` abandoned (already
+/// counted in [`ABANDONED`]), `2` finished. The swap is what makes the hand-off
+/// race-free — only one side may claim the transition — and an unwind through
+/// this guard still releases the count, which a plain line after `work` would
+/// not.
+#[cfg(not(target_arch = "wasm32"))]
+struct AbandonGuard {
+    state: std::sync::Arc<std::sync::atomic::AtomicU8>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Drop for AbandonGuard {
+    fn drop(&mut self) {
+        if self.state.swap(2, std::sync::atomic::Ordering::SeqCst) == 1 {
+            ABANDONED.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+        }
     }
 }
 
@@ -160,6 +209,24 @@ where
         )));
     }
 
+    // One abandoned runaway at a time (#527). It is still allocating, and letting
+    // another start beside it multiplied the memory it can take by the number of
+    // pool workers. Refuse this one, and give its slot back.
+    if ABANDONED.load(Ordering::SeqCst) > 0 {
+        IN_FLIGHT.fetch_sub(1, Ordering::SeqCst);
+        return Err(crate::services::error_json(
+            "ההידור הקודם ארך יותר מהמוקצב וממשיך לרוץ ברקע, והוא עלול לתפוס זיכרון רב — \
+             המתינו שיסתיים, או הפעילו את השרת מחדש, ואז נסו שוב · a previous compile ran \
+             past its deadline and is still running in the background and may be holding \
+             a great deal of memory — wait for it to finish, or restart the server, and \
+             then try again",
+        ));
+    }
+
+    // Shared hand-off for the abandoned count: 0 running, 1 abandoned (counted),
+    // 2 finished. See [`AbandonGuard`].
+    let state = std::sync::Arc::new(std::sync::atomic::AtomicU8::new(0));
+    let work_state = std::sync::Arc::clone(&state);
     let (tx, rx) = std::sync::mpsc::sync_channel::<T>(1);
     std::thread::spawn(move || {
         // **The slot is released by a guard, not by the line after the work.**
@@ -171,12 +238,12 @@ where
         // {max}/{max} compiles in flight" on every later keystroke, with nothing
         // running and no way to clear it short of a restart. A guard runs on
         // unwind too, which is the only difference that matters here.
-        let slot = Slot;
+        let _slot = Slot;
+        let _abandon = AbandonGuard { state: work_state };
         let out = work(body);
         // The buffer of one means this send succeeds even after the waiter has
         // given up, so the slot is released exactly when the work truly ends.
         let _ = tx.send(out);
-        drop(slot);
     });
 
     match rx.recv_timeout(deadline) {
@@ -201,22 +268,61 @@ where
         // the writer read said "was stopped", which is the opposite, and it is
         // the reason a later refusal naming the slot count would otherwise look
         // like a lie.
-        Err(_) => Err(crate::services::error_json(&format!(
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+            // Count it as abandoned unless the work finished in the same instant.
+            // Increment before claiming the state, so the guard never releases a
+            // count that was not taken; if the claim loses the race, give it back.
+            ABANDONED.fetch_add(1, Ordering::SeqCst);
+            if state
+                .compare_exchange(0, 1, Ordering::SeqCst, Ordering::SeqCst)
+                .is_err()
+            {
+                ABANDONED.fetch_sub(1, Ordering::SeqCst);
+            }
+            Err(crate::services::error_json(&format!(
             "ההידור ארך יותר מ־{secs} שניות ולכן ננטש — הוא ימשיך ברקע עד שיסתיים, \
              ותופס מקום אחד מ־{max} עד אז. לולאה או חזרה עם מספר גדול מאוד עלולה לגרום \
              לכך; בדקו את הגבולות של #עבור/#כלעוד · the compile ran longer than {secs}s \
              and was abandoned — it will finish in the background and holds one of {max} \
              slots until it does. A loop or repetition with a very large count can cause \
              this; check any #for/#while bounds",
-            secs = deadline.as_secs().max(1)
-        ))),
+                secs = deadline.as_secs().max(1)
+            )))
+        }
     }
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::services::{Method, Reach, Reply};
+
+    /// The compile counters are process-wide and the tests of this crate run
+    /// beside one another in one process. Every test that can leave an abandoned
+    /// compile behind holds this turn, and waits for earlier ones to drain
+    /// first, so one test's runaway is never read as another's refusal.
+    pub(crate) static SLOTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// Take the turn, once no compile from an earlier test is still running.
+    pub(crate) fn test_turn() -> std::sync::MutexGuard<'static, ()> {
+        let turn = SLOTS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        wait_for_no_compiles();
+        turn
+    }
+
+    /// Wait until nothing is in flight and nothing was abandoned, giving up
+    /// after twenty seconds so a real leak fails the test that made it.
+    pub(crate) fn wait_for_no_compiles() {
+        use std::sync::atomic::Ordering;
+        for _ in 0..4_000 {
+            if IN_FLIGHT.load(Ordering::SeqCst) == 0 && ABANDONED.load(Ordering::SeqCst) == 0 {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
 
     fn slow(_: &str) -> Reply {
         std::thread::sleep(Duration::from_millis(250));
@@ -247,9 +353,56 @@ mod tests {
 
     #[test]
     fn dispatch_gives_a_layout_the_deadline_and_lets_quick_through() {
+        let _turn = test_turn();
         let out = dispatch(&LAYOUT, String::new(), Some(Duration::from_millis(20)));
         assert!(out.contains("was abandoned"), "{out}");
         let out = dispatch(&QUICK, String::new(), Some(Duration::from_millis(20)));
         assert!(out.contains("\"quick\":true"), "{out}");
+        wait_for_no_compiles();
+    }
+
+    /// An abandoned layout keeps running and keeps allocating, so a second one
+    /// is refused until the first truly ends (#527).
+    ///
+    /// Letting a new layout start while an abandoned one was still alive
+    /// multiplied the memory a runaway could hold by the pool's size; a
+    /// `ksav serve` driven by a runaway document reached 31 GB and took the
+    /// machine out of memory.
+    #[test]
+    fn a_second_layout_is_refused_while_an_abandoned_one_is_still_running() {
+        let _turn = test_turn();
+        let first = run_bounded("x".into(), Duration::from_millis(40), 16, |_| {
+            std::thread::sleep(Duration::from_millis(400));
+            "\"never seen\"".into()
+        });
+        assert!(
+            first.contains("abandoned"),
+            "the first is reported as abandoned: {first}"
+        );
+        let refused = run_bounded("x".into(), Duration::from_secs(5), 16, |_| {
+            "{\"ok\":true}".into()
+        });
+        assert!(
+            refused.contains("\"ok\":false"),
+            "a layout must not start beside the abandoned one: {refused}"
+        );
+        assert!(
+            refused.contains("still running") && refused.contains("ברקע"),
+            "the refusal says a runaway is still alive, in both languages: {refused}"
+        );
+        assert!(
+            !refused.contains("compiles in flight"),
+            "this is not the slot cap speaking: {refused}"
+        );
+        // Nothing is left in flight by the refused call.
+        assert_eq!(abandoned_compiles(), 1, "one runaway, counted once");
+        wait_for_no_compiles();
+        let after = run_bounded("x".into(), Duration::from_secs(5), 16, |_| {
+            "{\"ok\":true}".into()
+        });
+        assert!(
+            after.contains("\"ok\":true"),
+            "the layout answers again once the runaway has ended: {after}"
+        );
     }
 }

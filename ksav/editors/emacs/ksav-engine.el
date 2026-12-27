@@ -609,7 +609,9 @@ The page-setup fields go at the **root** of the request, which is where
 `DocConfig::from_json' reads them — the same place the browser client puts
 them.  The assets are one array in the file and two lists on a request, split
 on `kind', exactly as `requestAssets' splits them."
-  (let* ((body (buffer-substring-no-properties (point-min) (point-max)))
+  (let* ((body (save-restriction
+                 (widen)
+                 (buffer-substring-no-properties (point-min) (point-max))))
          (pre (ksav--preamble))
          (assets (and ksav--container (alist-get 'assets ksav--container)))
          (files nil)

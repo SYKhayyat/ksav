@@ -322,7 +322,9 @@ than replaced with whatever the temp file was created with."
 Returns non-nil when it wrote the file, which is how `write-contents-functions'
 says the save is already done."
   (when ksav--container
-    (let* ((body (buffer-substring-no-properties (point-min) (point-max)))
+    (let* ((body (save-restriction
+                   (widen)
+                   (buffer-substring-no-properties (point-min) (point-max))))
            (text (ksav--docfile-write ksav--container body)))
       (ksav--write-file-atomically text)
       (set-buffer-modified-p nil)

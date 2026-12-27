@@ -454,6 +454,36 @@ compile at all."
       (should (equal request '((body . "שלום.\n"))))
       (should (= 0 (ksav--preamble-lines))))))
 
+(ert-deftest ksav-request-is-the-whole-document-even-when-narrowed ()
+  "Narrowing, as `ksav-narrow-to-notes' does, must not send only the notes.
+`buffer-substring-no-properties' respects the visible region, so compiling or
+saving a narrowed buffer used to read only the narrowed part."
+  (with-temp-buffer
+    (ksav-mode)
+    (insert "א\n#הערה[ב]\nג\n")
+    (goto-char (point-min))
+    (search-forward "ב")
+    (narrow-to-region (line-beginning-position) (line-end-position))
+    (should (equal (alist-get 'body (ksav-request)) "א\n#הערה[ב]\nג\n"))))
+
+(ert-deftest ksav-saving-a-narrowed-buffer-keeps-the-whole-document ()
+  "A narrowed buffer saves the whole body, not just what is visible."
+  (ksav-tests--in-a-file
+   ksav-tests--wrapped
+   (lambda (file)
+     (goto-char (point-min))
+     (search-forward "#כותרת1")
+     (narrow-to-region (line-beginning-position) (line-end-position))
+     (set-buffer-modified-p t)
+     (save-buffer)
+     (widen)
+     (let* ((on-disk (with-temp-buffer
+                       (let ((coding-system-for-read 'utf-8))
+                         (insert-file-contents file))
+                       (buffer-string)))
+            (v (json-parse-string on-disk :object-type 'alist)))
+       (should (equal (alist-get 'body v) "#כותרת1[פרק א]\n\nשלום.\n"))))))
+
 (ert-deftest ksav-a-diagnostic-names-the-writers-line ()
   "The engine counts lines in what it was sent, and says so.
 A document with a two-line preamble in front of it reports line 5 for the

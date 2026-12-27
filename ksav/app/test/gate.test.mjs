@@ -58,6 +58,7 @@ import {
   verdict,
   without,
   withoutFlag,
+  quickPlan,
 } from "../../tools/gate.mjs";
 import { ROOT, livingPages, says } from "./docfacts.mjs";
 
@@ -839,6 +840,32 @@ export async function run() {
     ok("…and says where the flags are", (bogus.stderr ?? "").includes("--help"), (bogus.stderr ?? "").slice(0, 60));
     const helped = spawnSync(process.execPath, [path.join(KSAV, "tools/gate.mjs"), "--help"], { encoding: "utf8" });
     check("…and --help runs nothing", helped.status, 0);
+
+    // ------------------------------------------- `quick`, from the diff
+    //
+    // `gate.mjs quick` reads the files a diff touches and runs only the bodies
+    // of code that can be affected (#497). The mapping is the one thing that
+    // can be wrong quietly — a wrong map is a fast green run over the wrong
+    // files — so it is stated here per class of path.
+    check("an engine change selects the engine", quickPlan(["ksav/engine/src/lib.rs"]), {
+      names: ["engine"],
+      filters: [],
+    });
+    check("an app source change selects the editor", quickPlan(["ksav/app/src/main.ts"]), {
+      names: ["editor"],
+      filters: [],
+    });
+    check("a workflow change selects the two files that read workflows", quickPlan([".github/workflows/ci.yml"]), {
+      names: [],
+      filters: ["gate", "workflows"],
+    });
+    check(
+      "…and the gate's own test by name",
+      quickPlan(["ksav/app/test/gate.test.mjs"]),
+      { names: [], filters: ["gate"] },
+    );
+    check("a path no check is about selects nothing", quickPlan(["flake.nix"]), { names: [], filters: [] });
+    ok("`quick` is a mode and not a group name", !NAMES.includes("quick") && usage().some((l) => l.includes("gate.mjs quick")));
   }
 
   // ------------------------------------------------------- forward: CI runs them

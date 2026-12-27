@@ -3372,9 +3372,33 @@ pub fn noteflow_request(input: &str) -> Reply {
                             "hint": first_words(&text[n.body_from..n.body_to], 5),
                         }));
                     }
-                    let mut out = String::new();
-                    out.push_str(&text[..n.from]);
-                    out.push_str(&text[n.to..]);
+                    // A deferred marker's prose lives in its body call. Removing
+                    // only the marker left that body standing in the document as
+                    // loose text, so both halves go — the same rule `delete`
+                    // follows.
+                    let out = if let Some(d) = &n.deferred {
+                        let mut ranges = vec![(n.from, n.to)];
+                        if let Some(r) = d.def.as_ref() {
+                            ranges.push((r.start, r.end));
+                        }
+                        ranges.sort_by_key(|r| r.0);
+                        let mut cut = String::new();
+                        let mut at = 0usize;
+                        for (a, b) in ranges {
+                            if a < at {
+                                continue;
+                            }
+                            cut.push_str(&text[at..a]);
+                            at = b;
+                        }
+                        cut.push_str(&text[at..]);
+                        cut
+                    } else {
+                        let mut out = String::new();
+                        out.push_str(&text[..n.from]);
+                        out.push_str(&text[n.to..]);
+                        out
+                    };
                     let (cf, ct, ins) = change_between(text, &out);
                     let caret16 = u16(&out, n.from.min(out.len()));
                     return Reply::ok(json!({
@@ -5635,6 +5659,26 @@ mod tests {
             &json!({
                 "text": text,
                 "op": "delete",
+                "pos": u16p(text, marker),
+                "to": u16p(text, tail),
+            })
+            .to_string(),
+        ));
+        let out = answer["edit"]["text"].as_str().unwrap();
+        assert!(!out.contains("הערה_בשם"), "{out}");
+        assert!(!out.contains("גוף_הערה"), "{out}");
+        assert!(out.contains("לפני") && out.contains("ואחרי"), "{out}");
+    }
+
+    #[test]
+    fn noteflow_delete_into_removes_a_deferred_body_with_its_marker() {
+        let text = "#גוף_הערה(\"א\")[הערה]\n\nלפני #הערה_בשם(\"א\") ואחרי";
+        let marker = text.find("#הערה_בשם").unwrap();
+        let tail = text[marker..].find(')').unwrap() + marker + 1;
+        let answer = value(noteflow_request(
+            &json!({
+                "text": text,
+                "op": "delete-into",
                 "pos": u16p(text, marker),
                 "to": u16p(text, tail),
             })

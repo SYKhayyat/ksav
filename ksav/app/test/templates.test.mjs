@@ -126,4 +126,35 @@ export async function run() {
       chrome.restore();
     }
   }
+
+  {
+    // A template that could not be opened because leaving the current document
+    // was refused must not leave its direction on the document it could not
+    // leave. The write is the same one above; only the document stays put.
+    const chrome = installChrome();
+    const save = await import("../.tmp-test/save.mjs");
+    try {
+      let written = null;
+      templates.wireTemplates({ setSetting: (k, v) => { written = [k, v]; } });
+      const staying = {
+        id: "tpl-refused",
+        title: "t",
+        body: "טקסט",
+        assets: [],
+        updated: 1,
+        fileBacked: true,
+        config: { dir: "rtl" },
+      };
+      runtime.setCurrentDoc(staying);
+      runtime.setView(fakeView("טקסט"));
+      save.markFileDirty(staying.id);
+      await templates.loadUserTemplate({ id: "u2", name: "אנגלית", body: "hello", dir: "ltr" });
+      check("a refused template open writes no direction", written, null);
+      check("…and the current document keeps its own direction", runtime.currentDoc.id, "tpl-refused");
+      check("…and its page setup", runtime.currentDoc.config.dir, "rtl");
+      save.markFileSaved(staying.id);
+    } finally {
+      chrome.restore();
+    }
+  }
 }

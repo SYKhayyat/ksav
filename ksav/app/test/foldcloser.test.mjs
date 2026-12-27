@@ -7,7 +7,7 @@
 // always `null` and the closer, the blank line and the caret were never
 // written. The question is about the document with the typed brace in it.
 
-import { check, ok, installChrome } from "./harness.mjs";
+import { check, notOk, ok, installChrome } from "./harness.mjs";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import * as runtime from "../.tmp-test/runtime.mjs";
@@ -51,9 +51,11 @@ export async function run() {
     };
     const handlers = state.facet(EditorView.inputHandler);
     let claimed = false;
+    let foldHandler = null;
     for (const h of handlers) {
       if (h(view, 2, 2, "{", insert)) {
         claimed = true;
+        foldHandler = h;
         break;
       }
     }
@@ -65,6 +67,24 @@ export async function run() {
     check("…at the position just after it", seen.map((s) => s.args.from), [3]);
     check("the closer and the caret are written", view.state.doc.toString(), "//{ \n\n//}\n");
     check("…with the caret inside the fold", view.state.selection.main.head, 5);
+
+    // A `{` that does not open a fold must be left to closeBrackets, which
+    // pairs it with a printing `}` exactly as before.
+    const seenBefore = seen.length;
+    let plain = EditorState.create({ doc: "מילה ", selection: { anchor: 5 }, extensions });
+    const plainView = {
+      get state() {
+        return plain;
+      },
+      dispatch(spec) {
+        plain = plain.update(spec).state;
+      },
+      focus() {},
+    };
+    const claimedPlain = foldHandler(plainView, 5, 5, "{", () => plain.update({ changes: { from: 5, insert: "{" } }));
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    notOk("a `{` on an ordinary line is not claimed", claimedPlain);
+    check("…and the fold closer is not asked about it", seen.length, seenBefore);
   } finally {
     runtime.setBackend(wasBackend);
     chrome.restore();

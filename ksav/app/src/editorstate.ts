@@ -63,6 +63,7 @@ import { t, tf } from "./i18n";
 import { DEFAULT_INDENT, indentView } from "./indent";
 import { isPlainClick } from "./jump";
 import { hintFor } from "./keyhint";
+import { FOLD_OPEN } from "./hiding";
 import { ksavFold, ksavFolding, ksavHighlighter } from "./ksav-lang";
 import { minimapExtension } from "./minimap";
 import { narrowing } from "./narrowing";
@@ -155,6 +156,15 @@ export function buildExtensions(writer: boolean, deps: StateDeps): Extension[] {
       // `//{`, so asking about the text from before the keystroke saw `//` and
       // answered `null` every time — the closer was never written.
       const withBrace = doc.slice(0, from) + "{" + doc.slice(from);
+      // Only a `{` that makes its line a fold opener is ours. The engine's
+      // `fold-closer` refuses unless the line is exactly `//{` with nothing
+      // after it, so for every other `{` we must leave the keystroke alone
+      // and let `closeBrackets` pair it, exactly as before.
+      const lineStart = from === 0 ? 0 : doc.lastIndexOf("\n", from - 1) + 1;
+      const isFoldOpener =
+        withBrace.slice(lineStart, from + 1).trimStart() === FOLD_OPEN &&
+        (from + 1 >= withBrace.length || withBrace[from + 1] === "\n");
+      if (!isFoldOpener) return false;
       // Claim the keystroke and write the brace ourselves. Returning `false`
       // let `closeBrackets` see the `{` and answer it with `}`, which prints —
       // the very thing this handler exists to prevent.

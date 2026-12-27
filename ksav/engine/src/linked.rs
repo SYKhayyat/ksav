@@ -89,10 +89,10 @@ use crate::commands::COMMANDS;
 #[cfg(test)]
 use crate::docnodes::byte_to_utf16;
 use crate::docnodes::{
-    canonical_name, lang_of, nodes, split_args, utf16_to_byte, Node, Role, Utf16Table,
+    canonical_name, lang_of, nodes, utf16_to_byte, ArgSplitter, Node, Role, Utf16Table,
 };
 use crate::noteindex::Rules;
-use crate::scan::{scan_bytes, Facts};
+use crate::scan::scan_bytes;
 use crate::services::Reply;
 use crate::words;
 
@@ -230,7 +230,7 @@ fn top_level_colon(text: &str, from: usize, to: usize) -> Option<usize> {
 /// ranges, so the questions below read one scan rather than making their own.
 struct Scan<'a> {
     text: &'a str,
-    facts: Facts,
+    splitter: ArgSplitter,
     nodes: Vec<Node>,
     markup: Vec<(usize, usize)>,
 }
@@ -248,9 +248,10 @@ impl<'a> Scan<'a> {
             words::markup_of(text, &facts, &facts.comments)
         };
         let nodes = nodes(text, &facts);
+        let splitter = ArgSplitter::new(text, &facts);
         Scan {
             text,
-            facts,
+            splitter,
             nodes,
             markup,
         }
@@ -281,7 +282,7 @@ fn title_group(scan: &Scan, n: &Node) -> Option<(usize, usize)> {
         Role::Heading { fixed: true, .. } => {
             let mut groups: Vec<(usize, usize)> = Vec::new();
             if let Some((a, b)) = n.args {
-                for (ga, gb) in split_args(scan.text, &scan.facts, a, b) {
+                for (ga, gb) in scan.splitter.split(scan.text, a, b) {
                     let (ta, tb) = trim_bounds(scan.text, ga, gb);
                     if ta < tb && scan.text.as_bytes()[ta] == b'[' {
                         groups.push((ta + 1, tb - 1));
@@ -308,12 +309,12 @@ fn heading_title(scan: &Scan, n: &Node) -> String {
 
 /// The title an `#עוגן("…")` sets, or none when this is not one (or its argument
 /// is not a positional literal).
-fn anchor_key_of(text: &str, facts: &Facts, n: &Node) -> Option<String> {
+fn anchor_key_of(text: &str, splitter: &ArgSplitter, n: &Node) -> Option<String> {
     if !is_anchor(&n.name) {
         return None;
     }
     let (a, b) = n.args?;
-    let args = split_args(text, facts, a, b);
+    let args = splitter.split(text, a, b);
     let first = *args.first()?;
     if top_level_colon(text, first.0, first.1).is_some() {
         return None;
@@ -447,12 +448,12 @@ fn is_note_body(name: &str, rules: &Rules) -> bool {
 fn series_of(
     rules: &Rules,
     text: &str,
-    facts: &Facts,
+    splitter: &ArgSplitter,
     command: &str,
     args: Option<(usize, usize)>,
 ) -> String {
     if let Some((a, b)) = args {
-        for (ga, gb) in split_args(text, facts, a, b) {
+        for (ga, gb) in splitter.split(text, a, b) {
             let (ta, tb) = trim_bounds(text, ga, gb);
             if ta >= tb {
                 continue;
@@ -515,7 +516,7 @@ fn notes_of(scan: &Scan, rules: &Rules) -> Vec<BaseNote> {
             cur = scan.nodes[p].parent;
         }
         let depth = parent.map(|p| out[p].depth + 1).unwrap_or(0);
-        let channel = series_of(rules, scan.text, &scan.facts, &n.name, n.args);
+        let channel = series_of(rules, scan.text, &scan.splitter, &n.name, n.args);
         let index = out.len();
         seen.insert(idx, index);
         out.push(BaseNote {
@@ -554,10 +555,10 @@ struct DeferredMaps {
 
 /// The note name a marker's argument list carries: a named `שם:`/`name:`
 /// argument, else the first positional one, else the whole of a lone body.
-fn marker_name(text: &str, facts: &Facts, n: &Node, rules: &Rules) -> Option<String> {
+fn marker_name(text: &str, splitter: &ArgSplitter, n: &Node, rules: &Rules) -> Option<String> {
     if let Some((a, b)) = n.args {
         let mut name_arg: Option<String> = None;
-        for (ga, gb) in split_args(text, facts, a, b) {
+        for (ga, gb) in splitter.split(text, a, b) {
             let (ta, tb) = trim_bounds(text, ga, gb);
             if ta >= tb {
                 continue;
@@ -594,11 +595,11 @@ fn marker_name(text: &str, facts: &Facts, n: &Node, rules: &Rules) -> Option<Str
 }
 
 /// The note name a `#גוף_הערה(…)` body carries.
-fn body_name(text: &str, facts: &Facts, n: &Node, rules: &Rules) -> Option<String> {
+fn body_name(text: &str, splitter: &ArgSplitter, n: &Node, rules: &Rules) -> Option<String> {
     if let Some((a, b)) = n.args {
         let mut named: Option<String> = None;
         let mut positional: Option<String> = None;
-        for (ga, gb) in split_args(text, facts, a, b) {
+        for (ga, gb) in splitter.split(text, a, b) {
             let (ta, tb) = trim_bounds(text, ga, gb);
             if ta >= tb {
                 continue;
@@ -642,11 +643,11 @@ fn deferred_maps(scan: &Scan, rules: &Rules) -> DeferredMaps {
     let mut bodies: Vec<(usize, usize, String)> = Vec::new();
     for n in &scan.nodes {
         if rules.refs.contains_key(&n.name) {
-            if let Some(name) = marker_name(scan.text, &scan.facts, n, rules) {
+            if let Some(name) = marker_name(scan.text, &scan.splitter, n, rules) {
                 markers.entry(name).or_insert(n.from);
             }
         } else if rules.defs.contains(&n.name) {
-            if let Some(name) = body_name(scan.text, &scan.facts, n, rules) {
+            if let Some(name) = body_name(scan.text, &scan.splitter, n, rules) {
                 bodies.push((n.from, n.to, name));
             }
         }
@@ -699,7 +700,7 @@ fn base_order_with(base: &str, rules: &Rules) -> BaseOrder {
     let mut events: Vec<Event> = Vec::new();
     for n in &scan.nodes {
         if is_anchor(&n.name) {
-            if let Some(key) = anchor_key_of(scan.text, &scan.facts, n) {
+            if let Some(key) = anchor_key_of(scan.text, &scan.splitter, n) {
                 events.push(Event {
                     from: n.from,
                     to: n.to,
@@ -1037,7 +1038,7 @@ fn parse_units(text: &str, scan: &Scan, level: Option<u32>) -> Vec<RawUnit> {
             .find(|x| !x.1)
             .map(|x| x.0);
         let anchor = anchor_in(&anchor_nodes, scan, cl.start, to);
-        let anchor_key = anchor.and_then(|ai| anchor_key_of(text, &scan.facts, &scan.nodes[ai]));
+        let anchor_key = anchor.and_then(|ai| anchor_key_of(text, &scan.splitter, &scan.nodes[ai]));
         let heading_key = own_heading.and_then(|hi| {
             let title = heading_title(scan, &scan.nodes[hi]);
             if title.is_empty() {
@@ -1533,9 +1534,9 @@ fn note_plan_with(
 }
 
 /// A declaration's first positional argument, unquoted, as `channels.ts` reads it.
-fn declaration_channel(text: &str, facts: &Facts, n: &Node) -> Option<String> {
+fn declaration_channel(text: &str, splitter: &ArgSplitter, n: &Node) -> Option<String> {
     let (a, b) = n.args?;
-    for (ga, gb) in split_args(text, facts, a, b) {
+    for (ga, gb) in splitter.split(text, a, b) {
         if top_level_colon(text, ga, gb).is_some() {
             continue;
         }
@@ -1592,7 +1593,7 @@ pub fn write_declaration(text: &str, channel: &str, declaration: Option<&str>) -
         if !n.hash || canonical_name(&n.name) != "ערוץ" {
             continue;
         }
-        if declaration_channel(text, &scan.facts, n).as_deref() != Some(channel) {
+        if declaration_channel(text, &scan.splitter, n).as_deref() != Some(channel) {
             continue;
         }
         let from = text[..n.from].rfind('\n').map_or(0, |i| i + 1);

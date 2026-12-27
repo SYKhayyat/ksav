@@ -612,10 +612,10 @@ fn is_named_arg(raw: &str) -> bool {
     rest.starts_with(':')
 }
 
-fn own_words(text: &str, facts: &Facts, c: &Call) -> String {
+fn own_words(text: &str, splitter: &crate::docnodes::ArgSplitter, c: &Call) -> String {
     let mut parts: Vec<String> = Vec::new();
     if let Some((a, b)) = c.args {
-        for (ga, gb) in split_args(text, facts, a, b) {
+        for (ga, gb) in splitter.split(text, a, b) {
             let raw = text[ga..gb].trim();
             if raw.is_empty() || is_named_arg(raw) {
                 continue;
@@ -646,6 +646,7 @@ pub fn marks_request(input: &str) -> Reply {
     let u16s = crate::docnodes::Utf16Table::new(text);
     let facts = scan_bytes(text, false);
     let calls = calls(text, &facts);
+    let splitter = crate::docnodes::ArgSplitter::new(text, &facts);
     let mut marks = Vec::new();
     for c in &calls {
         if !c.hash {
@@ -659,7 +660,7 @@ pub fn marks_request(input: &str) -> Reply {
             "command": c.name,
             "from": u16s.at(c.from),
             "to": u16s.at(c.to),
-            "text": own_words(text, &facts, c),
+            "text": own_words(text, &splitter, c),
         }));
     }
     Reply::ok(json!({ "marks": marks }))

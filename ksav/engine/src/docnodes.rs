@@ -283,6 +283,34 @@ impl ArgSplitter {
             .filter(|&(a, b)| !text[a..b].trim().is_empty())
             .collect()
     }
+
+    /// The first colon at bracket depth zero in `text[from..to]`, skipping
+    /// comments, raw text and strings — the same rule `split_raw` uses.
+    pub(crate) fn top_level_colon(&self, text: &str, from: usize, to: usize) -> Option<usize> {
+        let bytes = text.as_bytes();
+        let mut i = from;
+        let mut depth: usize = 0;
+        while i < to {
+            if let Some(&end) = self.ignored.get(&i) {
+                i = end.min(to);
+                continue;
+            }
+            if let Some(&close) = self.closes.get(&i) {
+                if close < to {
+                    i = close + 1;
+                    continue;
+                }
+            }
+            match bytes.get(i) {
+                Some(b'[' | b'(' | b'{') => depth += 1,
+                Some(b']' | b')' | b'}') => depth = depth.saturating_sub(1),
+                Some(b':') if depth == 0 => return Some(i),
+                _ => {}
+            }
+            i += 1;
+        }
+        None
+    }
 }
 
 pub(crate) fn split_args_raw(
@@ -325,8 +353,8 @@ fn level_arg(text: &str, from: usize, to: usize) -> Option<u32> {
     None
 }
 
-fn cols_of(text: &str, facts: &Facts, args: (usize, usize)) -> usize {
-    for (a, b) in split_args(text, facts, args.0, args.1) {
+fn cols_of(text: &str, splitter: &ArgSplitter, args: (usize, usize)) -> usize {
+    for (a, b) in splitter.split(text, args.0, args.1) {
         let arg = &text[a..b];
         let bytes = arg.as_bytes();
         let mut k = arg.len() - arg.trim_start().len();
@@ -357,9 +385,9 @@ fn cols_of(text: &str, facts: &Facts, args: (usize, usize)) -> usize {
         // swallowed the whole track list and made a three-column table
         // export as one column.
         if text.as_bytes()[vstart] == b'(' {
-            if let Some(&(_, close)) = facts.closes.iter().find(|(open, _)| *open == vstart) {
+            if let Some(close) = splitter.close_of(vstart) {
                 if close < b {
-                    let n = split_args(text, facts, vstart + 1, close).len();
+                    let n = splitter.split(text, vstart + 1, close).len();
                     if n > 0 {
                         return n;
                     }
@@ -383,6 +411,7 @@ fn cols_of(text: &str, facts: &Facts, args: (usize, usize)) -> usize {
 /// The call tree, outermost first, in document order.
 pub(crate) fn nodes(text: &str, facts: &Facts) -> Vec<Node> {
     let closes: HashMap<usize, usize> = facts.closes.iter().copied().collect();
+    let mut arg_splitter: Option<ArgSplitter> = None;
     let mut out: Vec<Node> = Vec::new();
     for h in &facts.heads {
         let name = text[h.name_from..h.name_to].to_string();
@@ -449,7 +478,10 @@ pub(crate) fn nodes(text: &str, facts: &Facts) -> Vec<Node> {
             },
         };
         let cols = if role == Role::Table {
-            args.map_or(2, |(a, b)| cols_of(text, facts, (a, b)))
+            args.map_or(2, |(a, b)| {
+                let splitter = arg_splitter.get_or_insert_with(|| ArgSplitter::new(text, facts));
+                cols_of(text, splitter, (a, b))
+            })
         } else {
             2
         };

@@ -573,9 +573,15 @@ fn resolve_deferred(text: &str) -> (String, Vec<Warning>) {
     // the definitions in source order: a body nested in another is written away
     // with its parent.
     let top: Vec<&Node> = outermost_defs(&ns, &rules);
+    let newlines: Vec<usize> = text
+        .bytes()
+        .enumerate()
+        .filter(|(_, b)| *b == b'\n')
+        .map(|(i, _)| i)
+        .collect();
     for d in &top {
-        let from = line_start_if_alone(text, d.from, d.to);
-        let to = line_end_if_alone(text, d.from, d.to);
+        let from = line_start_if_alone(text, &newlines, d.from, d.to);
+        let to = line_end_if_alone(text, &newlines, d.from, d.to);
         edits.push((from, to, String::new()));
     }
     // Written into pieces and joined once. `replace_range` per edit moved the
@@ -756,8 +762,22 @@ fn expand<'a>(
     }
     String::new()
 }
-fn line_start_if_alone(text: &str, from: usize, to: usize) -> usize {
-    let start = text[..from].rfind('\n').map_or(0, |i| i + 1);
+fn line_start_of(newlines: &[usize], from: usize) -> usize {
+    let i = newlines.partition_point(|&n| n < from);
+    if i == 0 {
+        0
+    } else {
+        newlines[i - 1] + 1
+    }
+}
+
+fn line_end_of(text: &str, newlines: &[usize], to: usize) -> usize {
+    let i = newlines.partition_point(|&n| n < to);
+    newlines.get(i).map_or(text.len(), |&n| n + 1)
+}
+
+fn line_start_if_alone(text: &str, newlines: &[usize], from: usize, to: usize) -> usize {
+    let start = line_start_of(newlines, from);
     if text[start..from].trim().is_empty()
         && text[to..]
             .split('\n')
@@ -772,10 +792,10 @@ fn line_start_if_alone(text: &str, from: usize, to: usize) -> usize {
     }
 }
 
-fn line_end_if_alone(text: &str, from: usize, to: usize) -> usize {
-    let start = text[..from].rfind('\n').map_or(0, |i| i + 1);
+fn line_end_if_alone(text: &str, newlines: &[usize], from: usize, to: usize) -> usize {
+    let start = line_start_of(newlines, from);
     if text[start..from].trim().is_empty() {
-        text[to..].find('\n').map_or(text.len(), |i| to + i + 1)
+        line_end_of(text, newlines, to)
     } else {
         to
     }
@@ -972,19 +992,34 @@ impl<'a> Walk<'a> {
         // beside a delimiter row and Org splits a row on every unescaped
         // bar, so a cell or a sentence holding a literal bar has to carry it
         // escaped everywhere rather than only at the start of a line.
-        let line_head = out.rsplit('\n').next().unwrap_or("");
-        let line_start = line_head.chars().all(|c| c == ' ' || c == '\t');
+        // Read the line's start without rescanning the whole line on every
+        // character: a single long line (a pasted chapter, a sefer written
+        // without paragraph breaks) made the export quadratic in its own
+        // length. The first non-blank byte from the end answers `line_start`.
+        let mut line_start = true;
+        for b in out.bytes().rev() {
+            if b == b'\n' {
+                break;
+            }
+            if b != b' ' && b != b'\t' {
+                line_start = false;
+                break;
+            }
+        }
         // A numbered list is recognised by the `.` or `)` after the digits;
         // escaping the digits instead would put a backslash before an ordinary
-        // number in both Markdown and Org.
-        let head = line_head.trim_start_matches([' ', '\t']);
-        let numbered = (ch == '.' || ch == ')')
-            && !head.is_empty()
-            && head.chars().all(|c| c.is_ascii_digit())
-            && self.text[at + ch.len_utf8()..]
-                .chars()
-                .next()
-                .is_none_or(char::is_whitespace);
+        // number in both Markdown and Org. Only those two characters need the
+        // whole line head.
+        let numbered = (ch == '.' || ch == ')') && {
+            let line_head = out.rsplit('\n').next().unwrap_or("");
+            let head = line_head.trim_start_matches([' ', '\t']);
+            !head.is_empty()
+                && head.chars().all(|c| c.is_ascii_digit())
+                && self.text[at + ch.len_utf8()..]
+                    .chars()
+                    .next()
+                    .is_none_or(char::is_whitespace)
+        };
         let (inline, begins) = match self.dialect {
             Dialect::Markdown => (
                 matches!(

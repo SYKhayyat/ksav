@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 
 use crate::docmodel::{gematria, hebrew_numeral, marks_of, with_marks};
 use crate::docnodes::{
-    byte_to_utf16, nodes, split_args, split_args_raw, utf16_to_byte, Node, Role,
+    byte_to_utf16, nodes, split_args, split_args_raw, utf16_to_byte, Node, Role, Utf16Table,
 };
 use crate::noteindex::Rules;
 use crate::scan::{scan_bytes, Facts};
@@ -976,12 +976,13 @@ pub fn listedit_request(input: &str) -> Reply {
                 return Reply::ok(json!({ "list": Value::Null }));
             };
             let here = item_at(&l, pos, text, Some(&facts), &ns);
+            let u16s = Utf16Table::new(text);
             Reply::ok(json!({
-                "list": list_json(text, &l),
+                "list": list_json(&u16s, &l),
                 "item": here.map(|(it, i)| json!({
                     "item": {
-                        "from": u16(text, it.from), "to": u16(text, it.to),
-                        "bodyFrom": u16(text, it.body_from), "bodyTo": u16(text, it.body_to),
+                        "from": u16s.at(it.from), "to": u16s.at(it.to),
+                        "bodyFrom": u16s.at(it.body_from), "bodyTo": u16s.at(it.body_to),
                     },
                     "index": i,
                 })),
@@ -1070,22 +1071,22 @@ pub fn listedit_request(input: &str) -> Reply {
     }
 }
 
-fn list_json(text: &str, l: &ListInfo) -> Value {
+fn list_json(u16s: &Utf16Table, l: &ListInfo) -> Value {
     json!({
-        "from": u16(text, l.from),
-        "to": u16(text, l.to),
-        "argsFrom": u16(text, l.args_from),
-        "argsTo": u16(text, l.args_to),
+        "from": u16s.at(l.from),
+        "to": u16s.at(l.to),
+        "argsFrom": u16s.at(l.args_from),
+        "argsTo": u16s.at(l.args_to),
         "kind": l.kind,
         "name": l.name,
         "lang": l.lang,
         "depth": l.depth,
         "indent": l.indent,
         "items": l.items.iter().map(|it| json!({
-            "from": u16(text, it.from),
-            "to": u16(text, it.to),
-            "bodyFrom": u16(text, it.body_from),
-            "bodyTo": u16(text, it.body_to),
+            "from": u16s.at(it.from),
+            "to": u16s.at(it.to),
+            "bodyFrom": u16s.at(it.body_from),
+            "bodyTo": u16s.at(it.body_to),
         })).collect::<Vec<_>>(),
     })
 }
@@ -1158,49 +1159,6 @@ struct Geometry {
     by_row: Vec<Vec<Placement>>,
 }
 
-/// The `:` that makes an argument a named one, ignoring colons inside a
-/// nested group, a string, raw text or a comment.
-///
-/// `table_at` used `arg.find(':')`, so `תא[א: ב]` — a cell whose prose holds a
-/// colon — was read as an option called `תא[א`, and a table edit wrote the
-/// whole cell a second time into the table's arguments.
-fn arg_top_level_colon(text: &str, facts: &Facts, from: usize, to: usize) -> Option<usize> {
-    let closes: HashMap<usize, usize> = facts.closes.iter().copied().collect();
-    let mut ignored: HashMap<usize, usize> = HashMap::new();
-    for r in &facts.comments {
-        ignored.insert(r.from, r.to);
-    }
-    for r in &facts.raws {
-        ignored.insert(r.from, r.to);
-    }
-    for r in &facts.strings {
-        ignored.insert(r.from.saturating_sub(1), (r.to + 1).min(text.len()));
-    }
-    let bytes = text.as_bytes();
-    let mut i = from;
-    let mut depth = 0usize;
-    while i < to {
-        if let Some(&end) = ignored.get(&i) {
-            i = end.min(to);
-            continue;
-        }
-        if let Some(&close) = closes.get(&i) {
-            if close < to {
-                i = close + 1;
-                continue;
-            }
-        }
-        match bytes.get(i) {
-            Some(b'[' | b'(' | b'{') => depth += 1,
-            Some(b']' | b')' | b'}') => depth = depth.saturating_sub(1),
-            Some(b':') if depth == 0 => return Some(i),
-            _ => {}
-        }
-        i += 1;
-    }
-    None
-}
-
 /// The text in `[from, to)` that lies outside every covered range: a cell's
 /// command and anything the writer put beside it. Commas and whitespace are
 /// the table's own separators, not the writer's words.
@@ -1247,12 +1205,13 @@ fn table_at(doc: &str, facts: &Facts, ns: &[Node], pos: usize) -> Option<TableIn
     // cell calls — a `תא`/`כותרת_תא`/`מיזוג` node — or bare content arguments,
     // which Typst reads as cells too (`#טבלה(עמודות: 2, [א], [ב])`). Collecting
     // only the nodes used to drop every bare cell on the first table edit.
-    for (a, b) in split_args(doc, facts, args_from, args_to) {
+    let splitter = crate::docnodes::ArgSplitter::new(doc, facts);
+    for (a, b) in splitter.split(doc, args_from, args_to) {
         let slice = &doc[a..b];
         let arg = slice.trim();
         let lead = slice.len() - slice.trim_start().len();
         let first = a + lead;
-        if let Some(colon) = arg_top_level_colon(doc, facts, a, b) {
+        if let Some(colon) = splitter.top_level_colon(doc, a, b) {
             let key = doc[a..colon].trim();
             let val = doc[colon + 1..b].trim();
             if key == "עמודות" || key == "columns" {
@@ -2189,16 +2148,17 @@ pub fn tableedit_request(input: &str) -> Reply {
                 Some(p) => (p.row, p.col),
                 None => (g.rows.saturating_sub(1), g.cols.saturating_sub(1)),
             };
+            let u16s = Utf16Table::new(text);
             Reply::ok(json!({
                 "table": {
-                    "from": u16(text, t.from), "to": u16(text, t.to),
-                    "argsFrom": u16(text, t.args_from), "argsTo": u16(text, t.args_to),
+                    "from": u16s.at(t.from), "to": u16s.at(t.to),
+                    "argsFrom": u16s.at(t.args_from), "argsTo": u16s.at(t.args_to),
                     "cols": t.cols, "rows": g.rows,
                     "widths": t.widths,
                     "options": t.options,
                     "names": { "table": t.names.table, "cell": t.names.cell, "header": t.names.header, "merge": t.names.merge, "cols": t.names.cols },
                     "cells": t.cells.iter().map(|c| json!({
-                        "from": u16(text, c.from), "to": u16(text, c.to),
+                        "from": u16s.at(c.from), "to": u16s.at(c.to),
                         "body": c.body, "header": c.header, "span": c.span,
                     })).collect::<Vec<_>>(),
                 },

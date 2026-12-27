@@ -13,7 +13,21 @@ use serde_json::{json, Value};
 #[test]
 fn a_runaway_typst_export_is_abandoned_at_the_compile_deadline() {
     let _env = crate::env_lock();
-    std::env::set_var("KSAV_COMPILE_TIMEOUT_MS", "300");
+    // A runaway export from another test in this binary may still be draining
+    // when this one takes its turn; the counter is process-wide. Wait for the
+    // previous runaway before asking, so the answer below is this export's own.
+    let before = std::time::Instant::now();
+    while ksav_engine::dispatch::abandoned_compiles() > 0
+        && before.elapsed() < std::time::Duration::from_secs(60)
+    {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    // The export is the same one an earlier test has already warmed (fonts,
+    // prelude, layout caches), so a 300 ms budget could finish in a release
+    // build before the deadline and never exercise abandonment at all. One
+    // millisecond cannot be beaten by any real layout, warmed or not.
+    let deadline = std::time::Duration::from_millis(1);
+    std::env::set_var("KSAV_COMPILE_TIMEOUT_MS", "1");
     let svc = ksav_engine::services::find("build").expect("the build service exists");
     let body = json!({
         "body": "#for i in range(20000) [א ]",
@@ -23,8 +37,7 @@ fn a_runaway_typst_export_is_abandoned_at_the_compile_deadline() {
     .to_string();
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let out =
-            ksav_engine::dispatch::dispatch(svc, body, Some(std::time::Duration::from_millis(300)));
+        let out = ksav_engine::dispatch::dispatch(svc, body, Some(deadline));
         let _ = tx.send(out);
     });
     let started = std::time::Instant::now();
@@ -38,7 +51,7 @@ fn a_runaway_typst_export_is_abandoned_at_the_compile_deadline() {
         });
     assert!(
         started.elapsed() < std::time::Duration::from_secs(5),
-        "the deadline was 300 ms and the answer took {:?}",
+        "the deadline was 1 ms and the answer took {:?}",
         started.elapsed()
     );
     std::env::remove_var("KSAV_COMPILE_TIMEOUT_MS");

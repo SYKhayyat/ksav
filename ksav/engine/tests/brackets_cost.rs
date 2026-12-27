@@ -19,7 +19,8 @@ use std::time::Instant;
 
 fn call(request: &Value) -> Value {
     let text = services::call("brackets", &request.to_string());
-    serde_json::from_str(&text).unwrap_or_else(|e| panic!("brackets answered non-JSON: {e}\n{text}"))
+    serde_json::from_str(&text)
+        .unwrap_or_else(|e| panic!("brackets answered non-JSON: {e}\n{text}"))
 }
 
 /// A sefer with the syntax a writer actually uses: headings, bold, notes, a
@@ -51,14 +52,30 @@ fn the_edit_time_analysis_is_cheap_and_leaves_the_structure_to_the_linter() {
     // The first bracket call in this process: this is the one that used to
     // spend seconds building facts before answering.
     let started = Instant::now();
-    let cheap = call(&json!({ "text": doc, "op": "analyze", "structure": false, "echo_healed": false }));
+    let cheap =
+        call(&json!({ "text": doc, "op": "analyze", "structure": false, "echo_healed": false }));
     let first_ms = started.elapsed().as_secs_f64() * 1000.0;
-    println!("first edit-time analysis on {} KB: {first_ms:.1} ms", doc.len() / 1024);
+    println!(
+        "first edit-time analysis on {} KB: {first_ms:.1} ms",
+        doc.len() / 1024
+    );
     assert_eq!(cheap["ok"], true, "{cheap}");
-    assert!(cheap["problems"].as_array().is_some_and(Vec::is_empty), "{cheap}");
-    assert!(cheap.get("orphans").is_none(), "the cheap analysis built the call tree: {cheap}");
-    assert!(cheap.get("lists").is_none(), "the cheap analysis built the call tree: {cheap}");
-    assert!(cheap.get("healed").is_none(), "a balanced document was sent back as healed: {cheap}");
+    assert!(
+        cheap["problems"].as_array().is_some_and(Vec::is_empty),
+        "{cheap}"
+    );
+    assert!(
+        cheap.get("orphans").is_none(),
+        "the cheap analysis built the call tree: {cheap}"
+    );
+    assert!(
+        cheap.get("lists").is_none(),
+        "the cheap analysis built the call tree: {cheap}"
+    );
+    assert!(
+        cheap.get("healed").is_none(),
+        "a balanced document was sent back as healed: {cheap}"
+    );
     // Even an unoptimised test build answers in tens of milliseconds once it
     // does not parse the prelude; seconds means the facts or the tree is back.
     assert!(
@@ -71,7 +88,9 @@ fn the_edit_time_analysis_is_cheap_and_leaves_the_structure_to_the_linter() {
     let mut times: Vec<f64> = (0..5)
         .map(|_| {
             let started = Instant::now();
-            std::hint::black_box(call(&json!({ "text": doc, "op": "analyze", "structure": false, "echo_healed": false })));
+            std::hint::black_box(call(
+                &json!({ "text": doc, "op": "analyze", "structure": false, "echo_healed": false }),
+            ));
             started.elapsed().as_secs_f64() * 1000.0
         })
         .collect();
@@ -87,12 +106,22 @@ fn the_edit_time_analysis_is_cheap_and_leaves_the_structure_to_the_linter() {
     // The linter's full question still carries the structural findings.
     let full = call(&json!({ "text": doc, "op": "analyze" }));
     assert_eq!(full["ok"], true, "{full}");
-    assert!(full["orphans"].is_array(), "the full analysis lost orphans: {full}");
-    assert!(full["lists"].is_array(), "the full analysis lost lists: {full}");
-    assert_eq!(full["healed"], *doc, "a balanced document is its own healed copy");
+    assert!(
+        full["orphans"].is_array(),
+        "the full analysis lost orphans: {full}"
+    );
+    assert!(
+        full["lists"].is_array(),
+        "the full analysis lost lists: {full}"
+    );
+    assert_eq!(
+        full["healed"], *doc,
+        "a balanced document is its own healed copy"
+    );
 
     // A document that needs a repair still gets its repaired copy.
-    let broken = call(&json!({ "text": "א [ב", "op": "analyze", "structure": false, "echo_healed": false }));
+    let broken =
+        call(&json!({ "text": "א [ב", "op": "analyze", "structure": false, "echo_healed": false }));
     assert_eq!(broken["problems"][0]["kind"], "unclosed", "{broken}");
     assert_eq!(broken["healed"], "א [ב]", "{broken}");
 

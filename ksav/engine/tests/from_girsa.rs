@@ -49,7 +49,9 @@ fn alone() -> std::sync::MutexGuard<'static, ()> {
     static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
     static SCRATCH: std::sync::Once = std::sync::Once::new();
     SCRATCH.call_once(|| {
-        let dir = std::env::temp_dir().join("ksav-loopback-tests");
+        // Per process: cargo-nextest runs each test in one of its own, and a
+        // shared name let two tests truncate each other's pairing directory.
+        let dir = std::env::temp_dir().join(format!("ksav-loopback-tests-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let _ = std::fs::create_dir_all(&dir);
         std::env::set_var("GIRSA_POST_HOME", &dir);

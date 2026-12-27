@@ -719,6 +719,14 @@ function eachSyncSwitchGatesItsOwnBehaviour() {
     }
   }
 
+  // A stored keybinding is a chord string. A number under an action id (a
+  // hand-edited profile, or an older blob) reached `readable`, which split it,
+  // and threw on every surface that printed a shortcut. Keep the string entries.
+  {
+    const loaded = stored(JSON.stringify({ keybindings: { bold: 5, italic: "Mod-Shift-i", underline: null } }));
+    check("a keybinding that is not a chord is dropped", loaded.keybindings, { italic: "Mod-Shift-i" });
+  }
+
   // ------------------------------------------------ one wiring, one ValueOf (#314)
   //
   // Both were declared twice — once in `settings.ts` and once, under the same

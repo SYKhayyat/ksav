@@ -240,6 +240,11 @@ export async function run() {
     check("so is anything else", panes.validTree("nope"), null);
     const twice = { ...stored, b: { ...stored.b, id: stored.a.id } };
     check("…and a tree with one id twice", panes.validTree(twice), null);
+    // A split share has to leave both boxes on screen. A stored 0 or 1 hides one
+    // of them, and a share past the edge puts the other off the window.
+    for (const frac of [0, 1, 1.5, -0.2, Number.NaN]) {
+      check(`a split with share ${frac} is refused`, panes.validTree({ ...stored, frac }), null);
+    }
     const dangling = { ...stored, b: { ...stored.b, link: { leader: "p999", mode: "scroll" } } };
     check("a link to a box not in the tree comes back unlinked", panes.validTree(dangling).b.link.mode, "unlinked");
     // A saved layout from a broken or hostile file must be refused, not blow

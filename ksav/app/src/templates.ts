@@ -54,7 +54,7 @@ export async function startFromTemplate(
   title?: string,
   inPlace = false,
   customCommands?: string,
-) {
+): Promise<boolean> {
   closeMenus();
   // `inPlace` is for the untouched first-run welcome document, which is not
   // empty and is not the writer's sefer either: the welcome overlay's template
@@ -62,11 +62,14 @@ export async function startFromTemplate(
   if (inPlace || runtime.docText().trim() === "") {
     loadBody(body);
     applyCustomCommands(customCommands);
-    return;
+    return true;
   }
-  if (!(await saveBeforeLeaving())) return;
+  // A refused departure leaves the current document on screen, so the caller
+  // must not go on to apply the template's direction to it.
+  if (!(await saveBeforeLeaving())) return false;
   const doc = await docs.createDoc(title?.trim() || t("untitled"), body, [], customCommands);
   await enterDoc(doc.id);
+  return true;
 }
 
 /**
@@ -102,7 +105,8 @@ export async function loadTemplate(tpl: TemplateDef, opts: { inPlace?: boolean }
   // of the document *on screen*, so setting it before a template that starts a
   // new document would flip the direction of the sefer being left behind and
   // leave the arriving one with whatever the new-document default is.
-  await startFromTemplate(tpl.body, getLang() === "he" ? tpl.he : tpl.en, opts.inPlace);
+  const started = await startFromTemplate(tpl.body, getLang() === "he" ? tpl.he : tpl.en, opts.inPlace);
+  if (!started) return;
   const wanted = tpl.lang === "en" ? "ltr" : tpl.lang === "he" ? "rtl" : null;
   if (wanted && docConfig().dir !== wanted) {
     // Through `setSetting`, not by assignment: the direction also reconfigures
@@ -227,7 +231,8 @@ export function rememberTemplate(name: string): boolean {
  * behind.
  */
 export async function loadUserTemplate(tpl: UserTemplate, opts: { inPlace?: boolean } = {}) {
-  await startFromTemplate(tpl.body, tpl.name, opts.inPlace, tpl.customCommands);
+  const started = await startFromTemplate(tpl.body, tpl.name, opts.inPlace, tpl.customCommands);
+  if (!started) return;
   if (tpl.dir && docConfig().dir !== tpl.dir) {
     // Same wired write and same reason as `loadTemplate`: setting the field
     // alone leaves the source pane and the preview disagreeing about direction.

@@ -746,30 +746,17 @@ mod tests {
         assert_eq!(strip_bom("{\"ok\":true}".to_string()), "{\"ok\":true}");
     }
 
-    /// `IN_FLIGHT` is a process-wide count of compiles in flight, and cargo runs
-    /// these tests side by side in one process. Each test that calls
-    /// `run_bounded` takes this turn first, and waits for any work an earlier
-    /// test left running, so one test's slot is never read as another's leak.
-    static SLOTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
+    /// `IN_FLIGHT` and `ABANDONED` are process-wide counts, and cargo runs these
+    /// tests side by side in one process. Each test that calls `run_bounded`
+    /// takes this turn first — the same one `dispatch::tests` takes, so a
+    /// runaway left by a `dispatch` test is not read as this module's leak — and
+    /// waits for any work an earlier test left running.
     fn slot_turn() -> std::sync::MutexGuard<'static, ()> {
-        let turn = SLOTS
+        let turn = crate::dispatch::tests::SLOTS
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        wait_for_slots(0);
+        crate::dispatch::tests::wait_for_no_compiles();
         turn
-    }
-
-    /// Waits until the process holds `wanted` compile slots, giving up after ten
-    /// seconds so a real leak fails the test that made it.
-    fn wait_for_slots(wanted: usize) -> bool {
-        for _ in 0..2_000 {
-            if IN_FLIGHT.load(std::sync::atomic::Ordering::SeqCst) == wanted {
-                return true;
-            }
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        false
     }
 
     /// The services that touch this machine answer only on loopback.

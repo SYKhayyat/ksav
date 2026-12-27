@@ -139,7 +139,7 @@ fn a_runaway_typst_export_is_abandoned_at_the_compile_deadline() {
     std::env::set_var("KSAV_COMPILE_TIMEOUT_MS", "300");
     let svc = ksav_engine::services::find("build").expect("the build service exists");
     let body = serde_json::json!({
-        "body": "#for i in range(200000) [א ]",
+        "body": "#for i in range(20000) [א ]",
         "engine": "typst",
         "format": "pdf",
     })
@@ -173,4 +173,15 @@ fn a_runaway_typst_export_is_abandoned_at_the_compile_deadline() {
     assert!(parsed["report"].is_array(), "{answer}");
     assert!(parsed["errors"].is_array(), "{answer}");
     assert_eq!(parsed["engine"], "typst", "{answer}");
+
+    // The abandoned layout keeps running on its detached thread, and a second
+    // layout is refused until it ends (#527). Wait for it before releasing
+    // `env_lock`, so the next test in this binary is not met with that refusal.
+    let waited = Instant::now();
+    while ksav_engine::dispatch::abandoned_compiles() > 0
+        && waited.elapsed() < Duration::from_secs(180)
+    {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    eprintln!("the abandoned export drained in {:?}", waited.elapsed());
 }

@@ -25,6 +25,7 @@ pub fn timing_lock() -> std::sync::MutexGuard<'static, ()> {
 }
 
 mod compile_curve;
+mod edit_service_cost;
 mod robust_brackets_scale;
 mod robust_format_scale;
 mod robust_heading_scale;

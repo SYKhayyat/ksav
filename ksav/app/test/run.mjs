@@ -7,7 +7,8 @@
 // exists, so adding a test is adding a file.
 
 import { build } from "esbuild";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { readdir, rm, readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import path from "node:path";
@@ -101,6 +102,30 @@ const GENERATORS = [
  */
 const MODULES = buildableModules(SRC);
 
+// The in-editor lexer's bytes are build output (`ksav/tools/lexwasmbuild.mjs`),
+// git-ignored, so a clean checkout does not have them. esbuild then died on
+// `src/lexwasm.ts`'s import of `./lexpkg/ksav_lex_wasm_bytes` with a resolver
+// error before a single test ran — and in a sibling worktree that reads as
+// "the gate cannot start". Build them here when they are missing; if the build
+// cannot run, say which command to run instead of an esbuild stack trace.
+{
+  const bytes = path.join(APP, "src", "lexpkg", "ksav_lex_wasm_bytes.ts");
+  if (!existsSync(bytes)) {
+    const script = path.join(APP, "..", "tools", "lexwasmbuild.mjs");
+    console.log("→ the in-editor lexer bytes are missing; building them (node ../tools/lexwasmbuild.mjs)");
+    const r = spawnSync(process.execPath, [script], { cwd: APP, stdio: "inherit" });
+    if (r.status !== 0 || !existsSync(bytes)) {
+      console.error(
+        "✗ the in-editor lexer bytes could not be built.\n" +
+          "  Run `npm run build:lex` in ksav/app (needs Rust with the wasm32-unknown-unknown target), then rerun this command.",
+      );
+      process.exit(1);
+    }
+  }
+}
+
+// (Above the generator imports: they load app modules, which import lexwasm.)
+
 // Before anything else, because a stale generated file makes every downstream
 // failure a mystery: the suite is testing a copy of the engine's facts that the
 // engine has stopped agreeing with.
@@ -142,6 +167,12 @@ await build({
   // test of a data module depend on the whole editor.
   external: ["@codemirror/*", "@lezer/*", "@tauri-apps/*"],
   logLevel: "warning",
+}).catch((err) => {
+  console.error(
+    "✗ the test build failed. If a generated module is missing, run `npm run build:lex` in ksav/app for the lexer bytes.\n" +
+      (err?.message ?? String(err)),
+  );
+  process.exit(1);
 });
 
 // Imported after the build: `fakeedits.mjs` imports `.tmp-test/runtime.mjs`,

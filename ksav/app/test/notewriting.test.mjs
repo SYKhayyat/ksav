@@ -11,6 +11,7 @@ import { EditorState } from "@codemirror/state";
 import { FootnoteWidget, proseMode, wholeDrawCount, withoutTyping } from "../.tmp-test/ksav-lang.mjs";
 import {
   hiding,
+  narrowAnswered,
   narrowedTo,
   narrowing,
   notePieceNear,
@@ -315,6 +316,32 @@ export async function run() {
       const answered = st.update({ effects: noteIndexLanded.of(null) }).state;
       const full = narrowedTo(answered);
       ok("pinned after the answer: the box is its note's body", full.kind === "note" && !full.gone && doc.slice(full.from, full.to) === "גוף ההערה");
+    }
+
+    // ---- the indexing landing before the narrowing answer still draws the note
+    {
+      const doc = "פתיחה #הערה[שלום #הדגשה[מודגש]] סוף.";
+      install("טקסט אחר לגמרי", []);
+      let st = EditorState.create({ doc, selection: { anchor: 0 }, extensions: [narrowing, proseMode] }).update({
+        effects: setNarrow.of({ notes: ALL }),
+      }).state;
+      // The index lands while the narrowing answer is still out: the drawing
+      // is made from the pending empty list and hides every decoration.
+      install(doc, [inline(doc, "#הערה[", "שלום #הדגשה[מודגש]")]);
+      const indexed = st.update({ effects: noteIndexLanded.of(null) }).state;
+      ok("before the narrowing answer the notes box has no note to draw", !narrowedTo(indexed).pieces?.length, narrowedTo(indexed));
+      // Now the answer lands — a transaction with the effect the pane's
+      // answer listener dispatches, and no setNarrow.
+      await warm(doc, ALL);
+      const answered = indexed.update({ effects: narrowAnswered.of(null) }).state;
+      const piece = narrowedTo(answered).pieces[0];
+      ok("the narrowing answer delivers the note's body", !!piece && doc.slice(piece.from, piece.to) === "שלום #הדגשה[מודגש]");
+      const rows = rowsOf(answered);
+      check("…and the notes box draws it open: its markup is hidden, not raw", markupHidden(rows, doc, piece.from, piece.to), -1);
+      ok(
+        "…with its emphasis drawn rather than its command chipped away",
+        rows.some((r) => !r.replaces && r.cls === "pm-bold" && r.from >= piece.from && r.to <= piece.to),
+      );
     }
 
     // ---- a space-less pin is the same pin

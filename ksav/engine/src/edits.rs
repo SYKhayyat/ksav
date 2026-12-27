@@ -3673,14 +3673,15 @@ pub fn commandedit_request(input: &str) -> Reply {
                 text[c.from..].starts_with("/*") && from >= c.from && from <= c.to && from == to
             });
             if let Some(c) = inside {
-                let mut body = text[c.from + 2..c.to.saturating_sub(2)].to_string();
-                if body.starts_with(' ') {
-                    body.remove(0);
+                let mut body_from = c.from + 2;
+                if text[body_from..].starts_with(' ') {
+                    body_from += 1;
                 }
+                let mut body = text[body_from..c.to.saturating_sub(2)].to_string();
                 if body.ends_with(' ') {
                     body.pop();
                 }
-                let at = u16(text, c.from);
+                let at = u16(text, body_from);
                 let end = at + body.chars().map(char::len_utf16).sum::<usize>();
                 return Reply::ok(json!({
                     "text": body, "from": u16(text, c.from), "to": u16(text, c.to),
@@ -5163,6 +5164,14 @@ mod tests {
                 .to_string(),
         ));
         assert_eq!(shown["text"], "שורה", "{shown}");
+        // The revealed body is selected — not the comment opener and the head
+        // of the Hebrew word.
+        let sel = shown["select"].as_array().unwrap();
+        assert_eq!(
+            (sel[0].as_u64().unwrap(), sel[1].as_u64().unwrap()),
+            (3, 7),
+            "{shown}"
+        );
         let closer = value(commandedit_request(
             &json!({"text": "//{\n", "op": "fold-closer", "pos": 3, "from": 3}).to_string(),
         ));

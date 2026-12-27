@@ -347,6 +347,9 @@ struct Heading {
     lang: &'static str,
     /// The title groups: the first body, or the content arguments of a fixed head.
     title_groups: Vec<(usize, usize)>,
+    /// Every body the call carries, so an unwrap keeps words written in a
+    /// second body as well as the first.
+    bodies: Vec<(usize, usize)>,
 }
 
 fn heading_kind(name: &str) -> Option<(Option<u32>, bool)> {
@@ -482,6 +485,7 @@ fn headings(text: &str, facts: &Facts, calls: &[Call]) -> Vec<Heading> {
             name: c.name.clone(),
             lang: lang_of(&c.name),
             title_groups,
+            bodies: c.bodies.clone(),
         });
     }
     out
@@ -2384,10 +2388,20 @@ fn unwrap_heading(text: &str, h: &Heading) -> Option<(String, usize)> {
     if h.level_fixed {
         return None;
     }
-    let title = &text[h.body_from..h.body_to];
+    // A heading can carry more than one body, and every body is the writer's
+    // text: unwrapping kept the first and dropped the rest.
+    let title: String = if h.bodies.is_empty() {
+        text[h.body_from..h.body_to].to_string()
+    } else {
+        h.bodies
+            .iter()
+            .map(|&(a, b)| &text[a..b])
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
     let mut out = String::with_capacity(text.len());
     out.push_str(&text[..h.from]);
-    out.push_str(title);
+    out.push_str(&title);
     out.push_str(&text[h.to..]);
     Some((out, h.from + title.len()))
 }

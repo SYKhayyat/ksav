@@ -137,6 +137,27 @@ export async function run() {
     }
 
     {
+      // The once-per-process panel must not turn the rescue off: text written
+      // after a first, caught crash is still parked when a later error fires.
+      _resetReported();
+      let shown = 0;
+      let body = "הטקסט הראשון";
+      const untrash = install(
+        () => ({ title: "דף", body, id: "d9" }),
+        () => {
+          shown++;
+        },
+      );
+      fakeWindow.dispatchEvent({ type: "error", error: new Error("first") });
+      body = "הטקסט שנכתב אחרי הקריסה";
+      fakeWindow.dispatchEvent({ type: "error", error: new Error("second") });
+      check("a second crash still parks the newer text", recovery()?.body, body);
+      check("while the panel is still shown once", shown, 1);
+      untrash();
+      _resetReported();
+    }
+
+    {
       // A crash handler that crashes is how an app stops being able to tell
       // anyone anything: `text()` must be allowed to throw, and the panel
       // must still show.

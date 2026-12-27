@@ -242,6 +242,21 @@ fn add_item(doc: &str, list: &ListInfo, pos: usize, facts: &Facts, ns: &[Node]) 
         ", ".to_string()
     };
     let name = item_name(list);
+    if here.is_none()
+        && list.items.is_empty()
+        && doc[list.args_from..list.args_to].trim().is_empty()
+    {
+        // An empty list has no separator to follow: writing the usual leading
+        // comma turned `#רשימה()` into `#רשימה(,\n  פריט[])`, which does not
+        // compile.
+        let at = list.items.first().map_or(list.args_from, |it| it.from);
+        let snippet = format!("{name}[]");
+        let mut text = String::with_capacity(doc.len() + snippet.len());
+        text.push_str(&doc[..at]);
+        text.push_str(&snippet);
+        text.push_str(&doc[at..]);
+        return (text, at + name.len() + 1);
+    }
     if here.is_none() && !list.items.is_empty() && pos <= list.items[0].from {
         let at = list.items[0].from;
         let snippet = format!("{name}[]{sep}");
@@ -1767,6 +1782,9 @@ fn merge_right(doc: &str, t: &TableInfo, row: usize, col: usize) -> String {
         .collect::<Vec<_>>()
         .join(" ");
     merged.body = body;
+    // Every body of the second cell is its text as much as its first one is;
+    // merging kept only the first and silently dropped the rest.
+    merged.extra.push_str(&g.cells[next.index].extra);
     merged.span = here.span + next.span;
     merged.raw = None;
     let out: Vec<TableCell> = g

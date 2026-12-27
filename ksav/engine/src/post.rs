@@ -463,8 +463,16 @@ pub fn drain(took: &[String]) -> Vec<Arrival> {
     // source offered twice, and inserted twice by an idempotent-only-in-one-
     // direction client — and walked an acknowledged arrival through a moment
     // where it sat in neither list.
-    match (HANDED.lock(), INBOX.lock()) {
-        (Ok(mut handed), Ok(mut inbox)) => {
+    //
+    // **`INBOX` first, then `HANDED`, here as everywhere.** `wait_in` holds the
+    // inbox while `persist` takes the handed-out list, so the order there is
+    // `INBOX` → `HANDED`. This was `(HANDED, INBOX)` — the opposite — so an
+    // arrival writing the inbox file while a poll walked the handed-out list
+    // left each holding the lock the other was waiting for: the desk listener
+    // and the server worker both wedged, for good, with nothing to break the
+    // tie. One order for the two lists is the whole of the fix.
+    match (INBOX.lock(), HANDED.lock()) {
+        (Ok(mut inbox), Ok(mut handed)) => {
             // Acknowledged: gone, from memory and from the file below.
             handed.retain(|a| !took.contains(&a.id));
             // Not acknowledged: handed out again. The client is idempotent about
@@ -1055,6 +1063,44 @@ mod tests {
             DEFAULT_WAITING_ROOM,
             "refusing the last one must not cost the ones already waiting"
         );
+    }
+
+    /// An arrival and a poll must take the two lists in one order.
+    ///
+    /// `wait_in` holds `INBOX` while `persist` takes `HANDED`, so the order is
+    /// `INBOX` → `HANDED`. `drain` used to take them the other way round, and
+    /// then an arrival that was writing the inbox file while a poll walked the
+    /// handed-out list left each holding what the other was waiting for: the
+    /// desk listener and the server worker both wedged, with nothing to break
+    /// the tie.
+    ///
+    /// This holds `INBOX` as `wait_in` does, starts a poll, and then asks for
+    /// `HANDED` as `persist` does. With the orders opposed the poll is inside
+    /// `HANDED` and the ask cannot be granted; with one order it is granted at
+    /// once.
+    #[test]
+    fn a_poll_and_an_arrival_take_the_two_lists_in_the_same_order() {
+        let _alone = alone();
+        let inbox_held = INBOX
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let (arrival, reached) = std::sync::mpsc::channel();
+        let poll = std::thread::spawn(move || {
+            let _ = arrival.send(());
+            let _ = drain(&[]);
+        });
+        reached.recv().expect("the poll started");
+        // Long enough for the poll to reach its first lock.
+        std::thread::sleep(std::time::Duration::from_millis(150));
+        let handed = HANDED.try_lock();
+        assert!(
+            handed.is_ok(),
+            "the poll holds HANDED while it waits for INBOX — the two lists are \
+             taken in opposite orders, which deadlocks an arrival against a poll"
+        );
+        drop(handed);
+        drop(inbox_held);
+        poll.join().expect("the poll finishes once INBOX is free");
     }
 
     /// The refusal names the queue, not a guess about a process (#114).

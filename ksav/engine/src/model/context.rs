@@ -492,7 +492,16 @@ impl Writer<'_> {
     /// capability table reports for the call, in its order.
     fn call(&mut self, c: &Call) {
         if let Some(key) = super::package::mark_index_key(c) {
-            self.put(&tex!["\\index{", text(&key), "}"]);
+            // ConTeXt's own register syntax: a sub-entry is `entry+sub`, and
+            // makeindex's quoting is no syntax to ConTeXt — a quoted `!` was
+            // a `"` printed in the entry, and the `!` it guarded was not a
+            // separator either.
+            self.put(&tex!["\\index{", text(&key.entry)]);
+            if !key.sub.is_empty() {
+                self.lit("+");
+                self.put(&text(&key.sub));
+            }
+            self.lit("}");
         }
         if !self.channels.own.context.contains_key(c.command.name()) && self.headings.settle(c) {
             for name in self.headings.unknown(c) {

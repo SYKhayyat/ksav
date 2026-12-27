@@ -521,7 +521,22 @@ impl Writer<'_> {
     /// What its body cannot take is refused, and says why.
     fn call(&mut self, c: &Call) {
         if let Some(key) = super::package::mark_index_key(c) {
-            self.put(&tex!["\\index{", Tex::latex_index(&key), "}"]);
+            // makeindex nests a sub-entry under its entry with a bare `!`: the
+            // separator is the index's syntax, so each term is quoted on its
+            // own and the `!` between them is left bare. Quoting the joined
+            // key made the separator a literal and printed one flat entry
+            // with a `!` in it.
+            self.put(&tex![
+                "\\index{",
+                Tex::latex_index(&super::package::makeindex_quote(&key.entry)),
+            ]);
+            if !key.sub.is_empty() {
+                self.lit("!");
+                self.put(&Tex::latex_index(&super::package::makeindex_quote(
+                    &key.sub,
+                )));
+            }
+            self.lit("}");
         }
         if !self.channels.own.latex.contains_key(c.command.name()) && self.headings.settle(c) {
             for name in self.headings.unknown(c) {

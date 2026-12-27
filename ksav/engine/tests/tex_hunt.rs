@@ -31,10 +31,12 @@ fn an_index_key_keeps_makeindex_quoting_through_the_latex_escaper() {
         !latex.contains("\\index{a\\textquotedbl{}"),
         "the index key carries printed quotes:\n{latex}"
     );
+    // ConTeXt's own register syntax: no makeindex quote is syntax to it, so
+    // none is written and the terms keep their characters as printed text.
     let context = context::emit(&doc);
     assert!(
-        context.contains("\\index{a\"!b\"@c\"\\letterbar{}d}"),
-        "the ConTeXt index key does not keep its quoting:\n{context}"
+        context.contains("\\index{a!b@c\\letterbar{}d}"),
+        "the ConTeXt index key carries makeindex quoting:\n{context}"
     );
 }
 
@@ -103,4 +105,42 @@ fn an_anchor_keeps_no_tex_specials_either_writer_missed() {
         let end = tex[start..].find('}').unwrap() + start;
         assert_eq!(&tex[start..end], "ksav-a_b_c_d_e", "{engine}: {tex}");
     }
+}
+
+/// A sub-entry stays a sub-entry. Both engines nest an entry under another,
+/// and the separator between the two terms is the index's syntax, not text:
+/// quoting the joined key turned it into a literal, and the whole thing
+/// printed as one flat entry with a `!` in the middle of it.
+#[test]
+fn an_index_subentry_is_written_under_its_entry() {
+    let source = "#ערך(\"שבת\", תת: \"מלאכת בורר\")[בורר]\n\n#מפתח_ענינים()\n";
+    let doc = read(source, &DocConfig::default());
+    let latex = latex::emit(&doc);
+    assert!(
+        latex.contains("\\index{שבת!מלאכת בורר}"),
+        "the sub-entry is not under its entry:\n{latex}"
+    );
+    assert!(
+        !latex.contains("\"!"),
+        "the separator was quoted as text:\n{latex}"
+    );
+    // A term of its own that holds a `!` is still quoted, so the character
+    // is printed and not taken for a separator.
+    let doc = read(
+        "#ערך(\"א!ב\")[ג]\n\n#מפתח_ענינים()\n",
+        &DocConfig::default(),
+    );
+    let latex = latex::emit(&doc);
+    assert!(
+        latex.contains("\\index{א\"!ב}"),
+        "a literal `!` in a term is makeindex syntax:\n{latex}"
+    );
+    // ConTeXt nests a sub-entry with a `+` — made between the two terms by
+    // the writer — and its terms are escaped, not quoted.
+    let doc = read(source, &DocConfig::default());
+    let context = context::emit(&doc);
+    assert!(
+        context.contains("\\index{שבת+מלאכת בורר}"),
+        "the sub-entry is not under its entry:\n{context}"
+    );
 }

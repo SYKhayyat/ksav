@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 /// loaded, the same question has to be answered at once.
 #[test]
 fn brackets_analyze_reuses_the_loaded_facts() {
+    let _quiet = crate::timing_lock();
     let request = serde_json::json!({ "text": "" });
     let first = call("brackets", request.clone());
     assert_eq!(first["ok"], true, "{first}");
@@ -34,6 +35,7 @@ fn brackets_analyze_reuses_the_loaded_facts() {
 /// the document from its start. The analysis has to stay linear in the text.
 #[test]
 fn brackets_analyze_is_linear_on_many_mismatched_commands() {
+    let _quiet = crate::timing_lock();
     let body = "#הדגשה(]".repeat(5_000);
     // Warm the process-wide facts cache so this measures the analysis, not the
     // one-time prelude read.

@@ -26,6 +26,7 @@ fn call(name: &str, request: serde_json::Value) -> serde_json::Value {
 
 #[test]
 fn exporting_many_deferred_notes_is_linear() {
+    let _quiet = crate::timing_lock();
     let mut text = String::new();
     for i in 0..4_000 {
         text.push_str(&format!("טקסט {i} #הערה_בשם(\"{i}\") "));

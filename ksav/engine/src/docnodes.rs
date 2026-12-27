@@ -283,6 +283,34 @@ impl ArgSplitter {
             .filter(|&(a, b)| !text[a..b].trim().is_empty())
             .collect()
     }
+
+    /// The first colon at bracket depth zero in `text[from..to]`, skipping
+    /// comments, raw text and strings — the same rule `split_raw` uses.
+    pub(crate) fn top_level_colon(&self, text: &str, from: usize, to: usize) -> Option<usize> {
+        let bytes = text.as_bytes();
+        let mut i = from;
+        let mut depth: usize = 0;
+        while i < to {
+            if let Some(&end) = self.ignored.get(&i) {
+                i = end.min(to);
+                continue;
+            }
+            if let Some(&close) = self.closes.get(&i) {
+                if close < to {
+                    i = close + 1;
+                    continue;
+                }
+            }
+            match bytes.get(i) {
+                Some(b'[' | b'(' | b'{') => depth += 1,
+                Some(b']' | b')' | b'}') => depth = depth.saturating_sub(1),
+                Some(b':') if depth == 0 => return Some(i),
+                _ => {}
+            }
+            i += 1;
+        }
+        None
+    }
 }
 
 pub(crate) fn split_args_raw(

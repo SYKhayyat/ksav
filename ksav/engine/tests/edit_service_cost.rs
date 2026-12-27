@@ -72,3 +72,44 @@ fn listedit_at_scales_with_the_list_not_its_square() {
     assert_linear("listedit at", 400, 1_600, small_time, large_time);
 }
 
+
+fn wide_table(cells: usize) -> String {
+    let mut s = String::from("#טבלה(עמודות: 4");
+    for i in 0..cells {
+        s.push_str(&format!(", תא[תא {i}]"));
+    }
+    s.push(')');
+    s
+}
+
+#[test]
+fn tableedit_at_scales_with_the_table_not_its_square() {
+    let _quiet = crate::timing_lock();
+    let small = wide_table(300);
+    let large = wide_table(1_200);
+    let inside_small = small.find("תא 150").unwrap();
+    let inside_large = large.find("תא 600").unwrap();
+    let small_time = fastest(3, || {
+        let answer = call(
+            "tableedit",
+            json!({ "text": small, "op": "at", "pos": inside_small }),
+        );
+        assert_eq!(answer["ok"], true, "{answer}");
+        assert!(
+            answer["table"]["cells"].as_array().is_some_and(|c| !c.is_empty()),
+            "no table at the caret: {answer}"
+        );
+    });
+    let large_time = fastest(3, || {
+        let answer = call(
+            "tableedit",
+            json!({ "text": large, "op": "at", "pos": inside_large }),
+        );
+        assert_eq!(answer["ok"], true, "{answer}");
+        assert!(
+            answer["table"]["cells"].as_array().is_some_and(|c| !c.is_empty()),
+            "no table at the caret: {answer}"
+        );
+    });
+    assert_linear("tableedit at", 300, 1_200, small_time, large_time);
+}

@@ -598,9 +598,28 @@ export const CHECKS = [
     tree: "engine",
     name: "engine tests",
     cwd: "engine",
-    command: ["cargo", "test"],
+    // `cargo nextest run` compiles and runs every unit and integration test
+    // binary, but deliberately not doc tests, and schedules the tests within
+    // one binary across processes rather than threads. The engine suite has
+    // forty integration binaries and a handful of long tests; nextest runs the
+    // long ones beside the short ones and gives each its own process. It is the
+    // pinned 0.9.154 in `ci.yml` and the sequence is in the lockfile.
+    command: ["cargo", "nextest", "run"],
     releasable: true,
     why: "The compiler, the registries and every fence written against them.",
+  },
+  // nextest does not run doc tests, so they are not silently lost: this is the
+  // half of `cargo test` that nextest leaves out, and it is named as its own
+  // check so the engine job still runs everything `cargo test` ran.
+  {
+    id: "engine-doctests",
+    group: "engine",
+    tree: "engine",
+    name: "engine doc tests",
+    cwd: "engine",
+    command: ["cargo", "test", "--doc"],
+    releasable: true,
+    why: "nextest does not run doc tests; this is the part of cargo test it leaves out.",
   },
   // The LaTeX engine's builds (`BACKENDS.md` §9 step 3). `engine-tests` runs
   // the same file, and there its builds skip on a machine with no TeX; here

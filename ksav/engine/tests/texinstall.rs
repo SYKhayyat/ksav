@@ -279,7 +279,7 @@ fn the_digest_comparison_is_sha512_of_the_whole_file() {
 /// The real install, from CTAN. Minutes and a few hundred megabytes, so only
 /// when asked for.
 /// The real thing: a download of TeX Live, so it is run by hand, not by the
-/// suite — `cargo test --test texinstall -- --ignored`.
+/// suite — `cargo test --test main -- texinstall:: -- --ignored`.
 #[test]
 #[ignore = "downloads TeX Live; run it by hand with --ignored"]
 fn the_button_installs_a_tex_that_builds() {

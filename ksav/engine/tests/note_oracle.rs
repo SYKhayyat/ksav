@@ -545,7 +545,7 @@ fn hostile_nesting_is_indexed_and_survives_an_edit() {
 /// What the `notes` service costs at the size of a real sefer — #238's step 0,
 /// for a quiet machine only:
 ///
-///   cargo test --release --test note_oracle -- --ignored --nocapture
+///   cargo test --release --test main -- note_oracle:: -- --ignored --nocapture
 ///
 /// The document is the corpus's note-bearing documents joined until it is as
 /// long as the app bench's largest sefer (634 KB), so it is dense in notes the

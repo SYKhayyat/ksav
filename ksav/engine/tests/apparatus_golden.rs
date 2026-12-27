@@ -23,7 +23,7 @@
 //! Regenerate deliberately, and read the diff:
 //!
 //! ```text
-//! KSAV_UPDATE_GOLDEN=1 cargo test --test apparatus_golden
+//! KSAV_UPDATE_GOLDEN=1 cargo test --test main -- apparatus_golden::
 //! ```
 
 use ksav_engine::probe::{self, TextRun};

@@ -20,7 +20,7 @@
 //   node tools/emit-docfile-oracle.mjs          # rewrite the fixture
 //   node tools/emit-docfile-oracle.mjs --check  # fail if it is stale
 //
-// `npm test` runs the --check form; `cargo test --test docfile_oracle` is the
+// `npm test` runs the --check form; `cargo test --test main -- docfile_oracle::` is the
 // oracle itself. The staleness check is what makes the pair work: change
 // `docs.ts` and this fixture no longer matches, so the regeneration is forced,
 // and the next `cargo test` compares the *new* beliefs against Rust.

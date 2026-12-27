@@ -17,8 +17,8 @@
 //! keeps the committed artefact honest, and it is the only door:
 //!
 //! ```text
-//! cargo test --test facts                 # is it current?
-//! KSAV_BLESS=1 cargo test --test facts    # make it current
+//! cargo test --test main -- facts::                 # is it current?
+//! KSAV_BLESS=1 cargo test --test main -- facts::    # make it current
 //! ```
 //!
 //! # Why a committed artefact and not a build step
@@ -78,7 +78,7 @@ fn the_committed_facts_are_this_crates_facts() {
     panic!(
         "engine/facts.gen.json is stale{moved}.\n\
          Regenerate it with:\n  \
-         KSAV_BLESS=1 cargo test --test facts\n\
+         KSAV_BLESS=1 cargo test --test main -- facts::\n\
          then regenerate the app's copies with:\n  \
          cd ../app && npm run fixtures",
     );

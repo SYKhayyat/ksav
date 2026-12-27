@@ -51,7 +51,7 @@
 //! `KSAV_FUZZ` large enough to include the index:
 //!
 //! ```text
-//! KSAV_FUZZ=10000 cargo test --release --test parse_fuzz -- --nocapture
+//! KSAV_FUZZ=10000 cargo test --release --test main -- parse_fuzz:: -- --nocapture
 //! ```
 //!
 //! That is the exit test's ten thousand mutations of the corpus (#372).

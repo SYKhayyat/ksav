@@ -851,17 +851,55 @@ export async function run() {
         checkArgv(latex, true),
         ["cargo", "test", "--test", "main", "--release", "--", "latex::"],
       );
-      const context = CHECKS.find((c) => c.id === "engine-context");
+      const unfiltered = CHECKS.find((c) => c.id === "engine-tests");
       ok(
         "…and an unfiltered release check still carries it",
-        checkArgv(context, true).includes("--release"),
-        checkArgv(context, true).join(" "),
+        checkArgv(unfiltered, true).includes("--release"),
+        checkArgv(unfiltered, true).join(" "),
+      );
+      const context = CHECKS.find((c) => c.id === "engine-context");
+      check(
+        "…and the ConTeXt check filters the main test binary",
+        checkArgv(context, true),
+        ["cargo", "test", "--test", "main", "--release", "--", "context::"],
       );
       ok(
         "…and it is left alone without --release",
         !checkArgv(latex, false).includes("--release"),
         checkArgv(latex, false).join(" "),
       );
+    }
+
+    // A `--test <name>` in a check command must name a real `[[test]]` target.
+    // `autotests = false` in the engine's Cargo.toml keeps the other files in
+    // `tests/` from being targets of their own, and the ConTeXt check still ran
+    // `--test context` after `context.rs` was merged into `main`: CI failed in
+    // 0.2s, before a compiler ran (run 52063274332).
+    {
+      const manifest = readFileSync(path.join(KSAV, "engine/Cargo.toml"), "utf8");
+      const targets = new Set();
+      let inTest = false;
+      for (const line of manifest.split(String.fromCharCode(10))) {
+        const t = line.trim();
+        if (t.startsWith("[")) inTest = t === "[[test]]";
+        else if (inTest) {
+          const m = /^name\s*=\s*"([^"]+)"/u.exec(t);
+          if (m) {
+            targets.add(m[1]);
+            inTest = false;
+          }
+        }
+      }
+      ok("the engine declares its integration test targets", targets.has("main"), [...targets].join(", "));
+      const wrong = [];
+      for (const c of CHECKS) {
+        c.command.forEach((arg, i) => {
+          if (arg !== "--test") return;
+          const name = c.command[i + 1];
+          if (!targets.has(name)) wrong.push(`${c.id}: --test ${name}`);
+        });
+      }
+      check("every check names a real [[test]] target", wrong, []);
     }
 
     const bogus = spawnSync(process.execPath, [path.join(KSAV, "tools/gate.mjs"), "--requird"], {

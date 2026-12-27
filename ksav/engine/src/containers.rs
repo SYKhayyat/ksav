@@ -19,8 +19,8 @@
 //!
 //! So the answer is measured rather than asserted, and the measurement crosses
 //! the seam as a value: [`crate::facts::Facts::containers`], serialised into
-//! `engine/facts.gen.json` by `KSAV_BLESS=1 cargo test --test facts`, and
-//! re-measured by `cargo test --test containers`.
+//! `engine/facts.gen.json` by `KSAV_BLESS=1 cargo test --test main -- facts::`, and
+//! re-measured by `cargo test --test main -- containers::`.
 //!
 //! Every name the prelude binds is probed, not only the 115 the registry
 //! advertises — a writer's document contains `#הערה_ה` and `#כותרת5` whether or
@@ -169,7 +169,7 @@ pub fn measure(prelude: &str) -> (Vec<String>, Vec<String>, Vec<String>) {
 
 /// The measured container list, once per process.
 ///
-/// `facts()` asks for it and `cargo test --test facts` asks for `facts()` several
+/// `facts()` asks for it and `cargo test --test main -- facts::` asks for `facts()` several
 /// times; measuring 136 commands is not something to repeat per call.
 #[must_use]
 pub fn measured() -> Vec<String> {

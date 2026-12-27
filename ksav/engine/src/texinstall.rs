@@ -42,7 +42,7 @@ use crate::tex;
 /// [`MIRROR`] to it, then fill in both digests below from the `.sha512` files
 /// the release publishes beside the two archives (or `sha512sum` on the
 /// downloaded archives themselves) — never from a digest this program fetches.
-/// Run `cargo test --test texinstall`.
+/// Run `cargo test --test main -- texinstall::`.
 pub const TL_RELEASE: &str = "2025";
 
 /// Where the installer comes from: that release's frozen directory on the

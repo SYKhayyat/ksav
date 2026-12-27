@@ -43,7 +43,7 @@ const SW_OUT = join(APP, "public", "sw-services.gen.js");
  * seven lines, leaving this generator to parse a table of nothing.
  *
  * The skip is gone with the parser. `engine/src/facts.rs` serialises the table,
- * `cargo test --test facts` keeps `engine/facts.gen.json` current, and the rows
+ * `cargo test --test main -- facts::` keeps `engine/facts.gen.json` current, and the rows
  * can now be laid out however reads best — the generated TypeScript is
  * identical either way. The only translation left is vocabulary: the engine
  * says `get`/`post` and `all`/`native`, and `fetch` wants `GET`/`POST`.

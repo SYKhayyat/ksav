@@ -24,7 +24,7 @@
 //
 // `#[rustfmt::skip]` is a fence around one symptom. The cause is that a *value*
 // crossed a language boundary as *source text*. It no longer does:
-// `engine/src/facts.rs` serialises all four tables, `cargo test --test facts`
+// `engine/src/facts.rs` serialises all four tables, `cargo test --test main -- facts::`
 // keeps `engine/facts.gen.json` honest, and this module reads that file. Reflow
 // any of those four Rust files however you like — the generated TypeScript comes
 // out byte-identical.
@@ -45,7 +45,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { ENGINE } from "./paths.mjs";
 
-/** `engine/facts.gen.json` — written by `KSAV_BLESS=1 cargo test --test facts`. */
+/** `engine/facts.gen.json` — written by `KSAV_BLESS=1 cargo test --test main -- facts::`. */
 export const ARTEFACT = path.join(ENGINE, "facts.gen.json");
 
 /** How to make it current again, said the same way everywhere. */
@@ -107,7 +107,7 @@ function occurrences(hay, needle) {
  *
  * Returns a list of human sentences; empty means they agree as far as counting
  * can tell. This cannot see a *renamed* command or a *changed* default — that is
- * what `cargo test --test facts` is for — but it does catch the case that
+ * what `cargo test --test main -- facts::` is for — but it does catch the case that
  * actually happens, which is a table gaining or losing a row and nobody running
  * cargo before pushing.
  */

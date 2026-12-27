@@ -38,8 +38,8 @@
 //! Regenerate and fence it from here:
 //!
 //! ```text
-//! cargo test --test facts              # fails if facts.gen.json is stale
-//! KSAV_BLESS=1 cargo test --test facts # rewrite it
+//! cargo test --test main -- facts::              # fails if facts.gen.json is stale
+//! KSAV_BLESS=1 cargo test --test main -- facts:: # rewrite it
 //! ```
 //!
 //! # What still reads text, and why that is not the same thing

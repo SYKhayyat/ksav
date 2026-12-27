@@ -9,7 +9,7 @@
 //! So nothing here trusts the artefact. It asks Typst the same question the
 //! measurement asked (`ksav_engine::containers::measure`) and compares, which
 //! makes the fact a cache rather than a claim. Regenerate with
-//! `KSAV_BLESS=1 cargo test --test facts`.
+//! `KSAV_BLESS=1 cargo test --test main -- facts::`.
 //!
 //! The three-way split matters and is asserted as such: a command is a
 //! container, or it is transparent, or it has no content body to put a page
@@ -81,7 +81,7 @@ fn the_container_list_is_what_typst_says_it_is() {
     assert!(
         added.is_empty() && gone.is_empty(),
         "facts.gen.json's containers is stale — run \
-         `KSAV_BLESS=1 cargo test --test facts`.\n  now a container: {added:?}\n  \
+         `KSAV_BLESS=1 cargo test --test main -- facts::`.\n  now a container: {added:?}\n  \
          no longer one: {gone:?}",
     );
 

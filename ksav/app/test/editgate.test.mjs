@@ -426,21 +426,26 @@ export async function run() {
     }
 
     // ---------------------------------------- size box + End, with a word after
-    for (const delay of [0, 100, 800]) {
+    // A fresh size each round: the box commits on `change`, and it follows the
+    // caret on a quiet beat. A round that ended with the box still showing the
+    // last size and holding focus would make `fill` of that same value change
+    // nothing and send nothing, so the next round sets a number it cannot
+    // already hold.
+    for (const [delay, size] of [[0, 14], [100, 15], [800, 16]]) {
       await setMode({ delay, fail: 0 });
       await setDoc("שלום עולם");
       await page.keyboard.press("Control+Home");
-      await page.fill("#font-size-box", "14");
+      await page.fill("#font-size-box", String(size));
       await page.press("#font-size-box", "Enter");
       await page.keyboard.press("End");
-      await settled(/#גודל_גופן\(14pt\)\[\]שלום עולם/);
+      await settled(new RegExp(`#גודל_גופן\\(${size}pt\\)\\[\\]שלום עולם`));
       await page.keyboard.type("X");
       await settled(/X$/);
       const text = await readDoc();
       check(
         `size + End at ${delay}ms: End followed the edit, the key followed End (${text})`,
         text,
-        "#גודל_גופן(14pt)[]שלום עולםX",
+        `#גודל_גופן(${size}pt)[]שלום עולםX`,
       );
       await noCrash(`size ${delay}ms`);
     }

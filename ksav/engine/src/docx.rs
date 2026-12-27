@@ -1219,9 +1219,21 @@ fn collect_footnotes(
             }
         }
         let mut parts: Vec<String> = Vec::new();
-        for p in kids(note, "w:p") {
-            let text = paragraph_text(p, out, styles);
-            if !text.is_empty() {
+        // A note may hold more than paragraphs: a table inside a footnote is
+        // written by our own Word export (and by Word itself), and reading only
+        // the direct `w:p` children of the note dropped every cell of it without
+        // a word in `dropped`. Walk the note's block children in order, as a
+        // table cell's own paragraphs already are in `convert_table`.
+        for child in &note.children {
+            let Child::Node(n) = child else { continue };
+            let text = if n.tag == "w:p" {
+                paragraph_text(n, out, styles)
+            } else if n.tag == "w:tbl" {
+                convert_table(n, out, styles)
+            } else {
+                String::new()
+            };
+            if !text.trim().is_empty() {
                 parts.push(text);
             }
         }
@@ -2257,6 +2269,27 @@ pub(crate) mod tests {
             .body;
         assert!(out.contains("outer"), "{out}");
         assert!(out.contains("inner"), "{out}");
+    }
+
+    /// A table inside a footnote is a `w:tbl` beside the note's `w:p`
+    /// children, not inside one. Reading only the direct paragraphs lost every
+    /// cell of it with nothing in `dropped`.
+    #[test]
+    fn a_table_inside_a_footnote_keeps_its_cells() {
+        let footnotes = r#"<w:footnotes xmlns:w="w">
+          <w:footnote w:id="2">
+            <w:p><w:r><w:t>לפני</w:t></w:r></w:p>
+            <w:tbl><w:tr><w:tc><w:p><w:r><w:t>תא1</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>תא2</w:t></w:r></w:p></w:tc></w:tr></w:tbl>
+          </w:footnote>
+        </w:footnotes>"#;
+        let p =
+            "<w:p><w:r><w:t>בראשית</w:t></w:r><w:r><w:footnoteReference w:id=\"2\"/></w:r></w:p>";
+        let out = convert_document(&doc(p), footnotes, "", "", "")
+            .unwrap()
+            .body;
+        assert!(out.contains("לפני"), "{out}");
+        assert!(out.contains("תא1"), "{out}");
+        assert!(out.contains("תא2"), "{out}");
     }
 
     #[test]

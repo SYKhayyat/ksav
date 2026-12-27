@@ -133,10 +133,22 @@ fn a_request_body_that_starts_with_a_byte_order_mark_is_still_a_request() {
 #[test]
 fn a_runaway_typst_export_is_abandoned_at_the_compile_deadline() {
     let _env = crate::env_lock();
-    // The budget the server reads, set for this one test. It is the only test in
-    // this binary that looks at the deadline, and the variable is removed again
-    // before the test returns.
-    std::env::set_var("KSAV_COMPILE_TIMEOUT_MS", "300");
+    // A runaway export from another test in this binary may still be draining
+    // when this one takes its turn; the counter is process-wide, and its
+    // refusal is not what this test is about. Wait for the previous runaway
+    // before asking, so the answer below is this export's own abandonment.
+    let before = Instant::now();
+    while ksav_engine::dispatch::abandoned_compiles() > 0
+        && before.elapsed() < Duration::from_secs(60)
+    {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    // The export is the same one an earlier test has already warmed (fonts,
+    // prelude, layout caches), so a 300 ms budget could finish in a release
+    // build before the deadline and never exercise abandonment at all. One
+    // millisecond cannot be beaten by any real layout, warmed or not.
+    let deadline = Duration::from_millis(1);
+    std::env::set_var("KSAV_COMPILE_TIMEOUT_MS", "1");
     let svc = ksav_engine::services::find("build").expect("the build service exists");
     let body = serde_json::json!({
         "body": "#for i in range(20000) [א ]",
@@ -146,7 +158,7 @@ fn a_runaway_typst_export_is_abandoned_at_the_compile_deadline() {
     .to_string();
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let out = ksav_engine::dispatch::dispatch(svc, body, Some(Duration::from_millis(300)));
+        let out = ksav_engine::dispatch::dispatch(svc, body, Some(deadline));
         let _ = tx.send(out);
     });
     let started = Instant::now();
@@ -160,7 +172,7 @@ fn a_runaway_typst_export_is_abandoned_at_the_compile_deadline() {
         });
     assert!(
         started.elapsed() < Duration::from_secs(5),
-        "the deadline was 300 ms and the answer took {:?}",
+        "the deadline was 1 ms and the answer took {:?}",
         started.elapsed()
     );
     std::env::remove_var("KSAV_COMPILE_TIMEOUT_MS");

@@ -206,6 +206,9 @@ pub mod tex;
 pub mod texinstall;
 /// The words a range of a document prints, with the markup taken out (#373).
 pub mod words;
+/// Counted work — bytes walked and maps built — behind the edit-service
+/// scaling tests, which must not depend on how busy the machine is.
+pub mod work;
 
 // The HTTP server uses tiny_http (net/threads) and can't target wasm.
 #[cfg(not(target_arch = "wasm32"))]

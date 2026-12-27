@@ -38,6 +38,7 @@ pub(crate) fn byte_to_utf16(text: &str, byte: usize) -> usize {
     if text.is_ascii() {
         return at;
     }
+    crate::work::add_offset_bytes(at);
     text[..at].chars().map(char::len_utf16).sum()
 }
 
@@ -61,6 +62,7 @@ impl<'a> Utf16Table<'a> {
         let ascii = text.is_ascii();
         let mut marks = Vec::new();
         if !ascii {
+            crate::work::add_offset_bytes(text.len());
             let mut units = 0usize;
             let mut next = 0usize;
             for (i, ch) in text.char_indices() {
@@ -88,11 +90,13 @@ impl<'a> Utf16Table<'a> {
             .partition_point(|&(start, _)| start <= at)
             .saturating_sub(1);
         let (mut b, mut units) = self.marks[idx];
+        let from = b;
         while b < at {
             let ch = self.text[b..].chars().next().unwrap();
             b += ch.len_utf8();
             units += ch.len_utf16();
         }
+        crate::work::add_offset_bytes(b - from);
         units
     }
 }
@@ -235,6 +239,7 @@ pub(crate) struct ArgSplitter {
 
 impl ArgSplitter {
     pub(crate) fn new(text: &str, facts: &Facts) -> Self {
+        crate::work::add_splitter(text.len());
         Self {
             ignored: args_ignored(text, facts),
             closes: facts.closes.iter().copied().collect(),

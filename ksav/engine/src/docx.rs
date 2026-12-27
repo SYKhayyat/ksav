@@ -979,6 +979,98 @@ fn text_of(node: &Node) -> String {
 /// their own, so one map cannot hold both.
 type Notes = HashMap<String, String>;
 
+/// The text of an Office Math (`m:oMath`) expression, as Typst math notation.
+///
+/// Word stores equations in OMML, under `m:` tags with `m:r` runs and `m:t`
+/// text. The reader only visited `w:r`/`w:t`, so a formula in an imported
+/// document vanished without even reaching `dropped`. Keep the expression —
+/// fractions, scripts and radicals written so they still compile as math — and
+/// let the common containers survive as their text.
+fn omml_text(node: &Node) -> String {
+    let mut out = String::new();
+    for child in &node.children {
+        let Child::Node(n) = child else { continue };
+        match n.tag.as_str() {
+            "m:t" => out.push_str(&text_of(n)),
+            "m:f" => {
+                let num = kids(n, "m:num")
+                    .into_iter()
+                    .next()
+                    .map(omml_text)
+                    .unwrap_or_default();
+                let den = kids(n, "m:den")
+                    .into_iter()
+                    .next()
+                    .map(omml_text)
+                    .unwrap_or_default();
+                if den.trim().is_empty() {
+                    out.push_str(&num);
+                } else {
+                    out.push_str(&format!("({})/({})", num.trim(), den.trim()));
+                }
+            }
+            "m:sSup" | "m:sSub" | "m:sSubSup" => {
+                let base = kids(n, "m:e")
+                    .into_iter()
+                    .next()
+                    .map(omml_text)
+                    .unwrap_or_default();
+                out.push_str(&base);
+                if let Some(sub) = kids(n, "m:sub").into_iter().next() {
+                    out.push_str(&format!("_({})", omml_text(sub).trim()));
+                }
+                if let Some(sup) = kids(n, "m:sup").into_iter().next() {
+                    out.push_str(&format!("^({})", omml_text(sup).trim()));
+                }
+            }
+            "m:rad" => {
+                let body = kids(n, "m:e")
+                    .into_iter()
+                    .next()
+                    .map(omml_text)
+                    .unwrap_or_default();
+                let degree = kids(n, "m:deg")
+                    .into_iter()
+                    .next()
+                    .map(omml_text)
+                    .unwrap_or_default();
+                if degree.trim().is_empty() {
+                    out.push_str(&format!("sqrt({})", body.trim()));
+                } else {
+                    out.push_str(&format!("root({}, {})", degree.trim(), body.trim()));
+                }
+            }
+            "m:d" => {
+                let body = kids(n, "m:e")
+                    .into_iter()
+                    .map(omml_text)
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let delim = kids(n, "m:dPr")
+                    .into_iter()
+                    .next()
+                    .and_then(|pr| kids(pr, "m:begChr").into_iter().next())
+                    .and_then(|c| c.attr("m:val"))
+                    .filter(|c| !c.is_empty())
+                    .unwrap_or("(");
+                let close = kids(n, "m:dPr")
+                    .into_iter()
+                    .next()
+                    .and_then(|pr| kids(pr, "m:endChr").into_iter().next())
+                    .and_then(|c| c.attr("m:val"))
+                    .filter(|c| !c.is_empty())
+                    .unwrap_or(")");
+                out.push_str(&format!("{delim}{}{close}", body.trim()));
+            }
+            "m:r" | "m:e" | "m:num" | "m:den" | "m:sub" | "m:sup" | "m:deg" => {
+                out.push_str(&omml_text(n));
+            }
+            _ => out.push_str(&omml_text(n)),
+        }
+    }
+    out
+}
+
 /// A paragraph's runs, converted and concatenated, footnote markers included.
 fn paragraph_text(p: &Node, notes: &Notes, styles: &Styles) -> String {
     let mut out = String::new();
@@ -998,6 +1090,19 @@ fn paragraph_text(p: &Node, notes: &Notes, styles: &Styles) -> String {
 fn inline_text(node: &Node, notes: &Notes, styles: &Styles, out: &mut String) {
     for child in &node.children {
         let Child::Node(c) = child else { continue };
+        if c.tag == "m:oMath" || c.tag == "m:oMathPara" {
+            let math = omml_text(c);
+            let math = math.trim();
+            if !math.is_empty() {
+                let command = if c.tag == "m:oMathPara" {
+                    "נוסחה"
+                } else {
+                    "נוסחה_בשורה"
+                };
+                out.push_str(&format!("#{command}(\"{}\")", escape::in_a_string(math)));
+            }
+            continue;
+        }
         if c.tag == "w:r" {
             let reference =
                 find(c, "w:footnoteReference").or_else(|| find(c, "w:endnoteReference"));
@@ -1929,6 +2034,22 @@ pub(crate) mod tests {
         let soft = "<w:p><w:r><w:t>ה</w:t><w:softHyphen/><w:t>ו</w:t></w:r></w:p>";
         let out = convert(&doc(soft)).body;
         assert!(out.contains("ה\u{00ad}ו"), "{out}");
+    }
+
+    /// Word stores equations as OMML (`m:r`/`m:t`), not as `w:r`/`w:t`. The
+    /// reader visited only the WordprocessingML runs, so every equation in an
+    /// imported document disappeared without a word in `dropped`.
+    #[test]
+    fn an_office_math_equation_is_imported_as_a_formula() {
+        let equation = "<m:oMath>            <m:r><m:t>x</m:t></m:r>            <m:f><m:num><m:r><m:t>a</m:t></m:r></m:num>            <m:den><m:r><m:t>b</m:t></m:r></m:den></m:f>            <m:r><m:t>+</m:t></m:r><m:r><m:t>y</m:t></m:r>        </m:oMath>";
+        let body = format!("<w:p><w:r><w:t>לפני </w:t></w:r>{equation}</w:p>");
+        let out = convert(&doc(&body)).body;
+        assert!(out.contains("#נוסחה_בשורה"), "{out}");
+        assert!(
+            out.contains("x") && out.contains("a") && out.contains("b"),
+            "{out}"
+        );
+        assert!(out.contains("y"), "{out}");
     }
 
     #[test]

@@ -273,16 +273,22 @@ export async function run() {
       null,
     );
 
-    const typed = "שלום עולם\n#הדגשה[טקסט] אב";
+    const typed = "שלום אב עולם\n#הדגשה[טקסט]";
     ({ state } = (() => {
-      const r = step(state, { changes: { from: "שלום עולם\n#הדגשה[טקסט]".length, insert: " אב" } });
+      const r = step(state, { changes: { from: 4, insert: " אב" } });
       m.update(r.update);
       return r;
     })());
+    const carriedNow = spans.cachedScan(typed);
+    ok("a prose keystroke is carried while the answer is out", spans.isCarriedScan(carriedNow));
+    const lazyDelims = Object.getOwnPropertyDescriptor(carriedNow, "delims")?.get;
+    ok("and its delimiter and close lists are left unbuilt until read", !!lazyDelims && !!Object.getOwnPropertyDescriptor(carriedNow, "closes")?.get);
     await m.settled();
+    ok("the engine's prose answer adds nothing to the carried scan", spans.cachedScan(typed) === carriedNow);
+    ok("and reading them still gives the whole delimiter list", carriedNow.delims.length > 0 && carriedNow.closes.size > 0);
     check("a change reaches the engine as one edit", engine.calls[1], {
       doc: "scan-key",
-      edit: { from: "שלום עולם\n#הדגשה[טקסט]".length, to: "שלום עולם\n#הדגשה[טקסט]".length, insert: " אב" },
+      edit: { from: 4, to: 4, insert: " אב" },
     });
     const after = spans.cachedScan(typed);
     ok("and the answer becomes the scan of the new text", !!after);

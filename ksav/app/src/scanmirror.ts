@@ -23,9 +23,11 @@ import type { Backend } from "./api";
 import { docKeyField, editorKey, editsOf } from "./indexmirror";
 import {
   applyScanEdit,
+  cachedScan,
   carryScan,
   docTextOf,
   installScan,
+  isCarriedScan,
   type Scan,
   type ScanDocAnswer,
 } from "./spans";
@@ -114,8 +116,14 @@ export function mirrorScan(
       // older batch's text must not push out the carried scan of what is on
       // screen now.
       const remember = nextText === docTextOf(latest);
+      // A prose keystroke was carried across before the answer landed, and the
+      // carried scan is the scan of the new text from nothing — so the engine
+      // has nothing to correct and the whole splice is skipped (#238).
+      const carried = remember ? cachedScan(nextText) : null;
       let next: Scan | null;
-      if (answer.changed === true) {
+      if (answer.changed === true && carried && isCarriedScan(carried)) {
+        next = carried;
+      } else if (answer.changed === true) {
         next = applyScanEdit(state.scan, answer, nextText, remember);
       } else {
         next = installScan(nextText, answer, remember);

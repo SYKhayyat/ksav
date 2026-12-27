@@ -156,10 +156,11 @@ export async function brackets(
   op: "enclosing" | "move-out" | "analyze",
   pos?: number,
   mode?: "innermost" | "outermost",
+  structure?: boolean,
 ): Promise<BracketsAnswer> {
   const b = backend();
   if (!b || typeof b.brackets !== "function") return NOTHING.brackets;
-  return b.brackets(text, op, pos, mode);
+  return b.brackets(text, op, pos, mode, structure);
 }
 
 /**
@@ -191,7 +192,9 @@ const BRACKET_ANALYSIS = "brackets:analyze";
  * linter await the ask itself rather than reading this.
  */
 export function bracketAnalysis(text: string): BracketsAnswer | null {
-  return remembered<BracketsAnswer>(BRACKET_ANALYSIS, text, () => brackets(text, "analyze"));
+  return remembered<BracketsAnswer>(BRACKET_ANALYSIS, text, () =>
+    brackets(text, "analyze", undefined, undefined, false),
+  );
 }
 
 /**
@@ -203,7 +206,11 @@ export function bracketAnalysis(text: string): BracketsAnswer | null {
  */
 export async function bracketAnalysisNow(text: string): Promise<BracketsAnswer> {
   const b = backend();
-  const answer = await brackets(text, "analyze");
+  // The compile's speculative heal needs the problems and the edits, not the
+  // structural findings (`orphans`, `lists`) the linter reads: asking for the
+  // call tree on every edit made the browser worker spend seconds rebuilding it
+  // before it would answer the notes narrowing behind it.
+  const answer = await brackets(text, "analyze", undefined, undefined, false);
   if (b) remember(b, BRACKET_ANALYSIS, text, answer);
   return answer;
 }

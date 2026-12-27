@@ -1593,21 +1593,28 @@ struct Delim {
     structural: bool,
 }
 
-fn merged_delims(text: &str) -> (Vec<Delim>, Vec<crate::scan::Range>) {
-    let mut strict = scan_bytes(text, false);
+fn delim(d: &crate::scan::Delimiter) -> Delim {
+    Delim {
+        pos: d.pos,
+        ch: d.ch,
+        opener: d.opener,
+        name: d.name.to_string(),
+        structural: d.structural,
+    }
+}
+
+/// The delimiter lists for `text`, reusing the strict scan the caller already
+/// paid for. Only a document whose strict pass needs recovery pays for the
+/// second scan, and only the recovery pass's closers are taken from it.
+fn merged_delims_from(
+    text: &str,
+    strict: &crate::scan::Facts,
+) -> (Vec<Delim>, Vec<crate::scan::Range>) {
     if !strict.needs_recovery {
-        let delims = strict
-            .delims
-            .drain(..)
-            .map(|d| Delim {
-                pos: d.pos,
-                ch: d.ch,
-                opener: d.opener,
-                name: d.name.to_string(),
-                structural: d.structural,
-            })
-            .collect();
-        return (delims, strict.comments);
+        return (
+            strict.delims.iter().map(delim).collect(),
+            strict.comments.clone(),
+        );
     }
     let recovery = scan_bytes(text, true);
     let mut merged: Vec<Delim> = Vec::new();
@@ -1615,25 +1622,13 @@ fn merged_delims(text: &str) -> (Vec<Delim>, Vec<crate::scan::Range>) {
         .delims
         .iter()
         .filter(|d| d.opener)
-        .map(|d| Delim {
-            pos: d.pos,
-            ch: d.ch,
-            opener: true,
-            name: d.name.to_string(),
-            structural: d.structural,
-        })
+        .map(delim)
         .collect();
     let closers: Vec<Delim> = recovery
         .delims
         .iter()
         .filter(|d| !d.opener)
-        .map(|d| Delim {
-            pos: d.pos,
-            ch: d.ch,
-            opener: false,
-            name: d.name.to_string(),
-            structural: d.structural,
-        })
+        .map(delim)
         .collect();
     let (mut i, mut j) = (0usize, 0usize);
     while i < openers.len() || j < closers.len() {
@@ -1652,6 +1647,11 @@ fn merged_delims(text: &str) -> (Vec<Delim>, Vec<crate::scan::Range>) {
         }
     }
     (merged, recovery.comments)
+}
+
+fn merged_delims(text: &str) -> (Vec<Delim>, Vec<crate::scan::Range>) {
+    let strict = scan_bytes(text, false);
+    merged_delims_from(text, &strict)
 }
 
 fn closer_of(ch: u8) -> Option<u8> {
@@ -1824,42 +1824,75 @@ pub(crate) fn hebrew_name(name: &str) -> String {
         .map_or_else(|| name.to_string(), |(_, he)| he.clone())
 }
 
-/// Every spelling of a structural parent name: the Hebrew one and its alias.
-fn spelling_set(name: &str) -> Vec<String> {
-    let facts = crate::facts::facts_ref();
-    let he = hebrew_name(name);
-    let mut out = vec![he.clone(), name.to_string()];
-    for (en, h) in &facts.command_en {
-        if h == &he {
-            out.push(en.clone());
-        }
-        if en == name || h == name {
-            out.push(h.clone());
-            out.push(en.clone());
-        }
-    }
-    out.sort();
-    out.dedup();
-    out
+/// The English aliases of the structural commands, paired with the canonical
+/// Hebrew name the parent table uses.
+///
+/// This is the closed part of `facts().command_en` that the bracket analysis
+/// needs. Reading it here keeps the analysis from building the whole facts
+/// table — five parses of the 550 KB prelude — on a worker's first edit.
+const STRUCTURAL_ALIASES: &[(&str, &str)] = &[
+    ("bullets", "רשימה"),
+    ("numbered", "ממוספרת"),
+    ("henum", "ממוספרת_עברית"),
+    ("item", "פריט"),
+    ("deflist", "רשימת_הגדרות"),
+    ("defitem", "הגדרה"),
+    ("mktable", "טבלה"),
+    ("cell", "תא"),
+    ("headcell", "כותרת_תא"),
+    ("colspan_", "מיזוג"),
+];
+
+/// The structural parents each child must sit in, in the canonical names.
+const STRUCTURAL_PARENTS: &[(&str, &[&str])] = &[
+    ("הגדרה", &["רשימת_הגדרות"]),
+    ("כותרת_תא", &["טבלה"]),
+    ("מיזוג", &["טבלה"]),
+    ("פריט", &["רשימה", "ממוספרת", "ממוספרת_עברית"]),
+    ("תא", &["טבלה"]),
+];
+
+fn structural_name(name: &str) -> &str {
+    STRUCTURAL_ALIASES
+        .iter()
+        .find(|(en, _)| *en == name)
+        .map_or(name, |(_, he)| he)
 }
 
 /// Every `#פריט` / `#תא` / `#הגדרה` / `#כותרת_תא` / `#מיזוג` written where its
 /// parent is not the innermost frame around it (#442, from `mode.ts`).
+///
+/// One sweep over the nodes and the frames, not a search through every frame
+/// per node: a sefer with a note in every paragraph had twenty thousand frames
+/// and one structural command, and asking the frames afresh for each command
+/// was quadratic in the document.
 fn orphan_children(text: &str, facts: &Facts, ns: &[crate::docnodes::Node]) -> Vec<Value> {
-    let all = crate::facts::facts_ref();
+    let mut frames: Vec<&crate::scan::Frame> = facts.frames.iter().collect();
+    frames.sort_by(|a, b| a.open.cmp(&b.open).then(b.close.cmp(&a.close)));
+    let mut stack: Vec<&crate::scan::Frame> = Vec::new();
+    let mut next = 0;
     let mut out = Vec::new();
     for n in ns {
-        let canon = hebrew_name(&n.name);
-        let Some(parents) = all.structural_children.get(&canon) else {
+        let canon = structural_name(&n.name);
+        let Some(&(_, parents)) = STRUCTURAL_PARENTS.iter().find(|(k, _)| *k == canon) else {
             continue;
         };
-        let legal: Vec<String> = parents.iter().flat_map(|p| spelling_set(p)).collect();
-        let inner = facts
-            .frames
-            .iter()
-            .rev()
-            .find(|f| f.open < n.from && f.close >= n.from);
-        if inner.is_some_and(|f| legal.iter().any(|l| l.as_str() == &*f.name)) {
+        while next < frames.len() && frames[next].open < n.from {
+            let frame = frames[next];
+            while stack.last().is_some_and(|top| top.close < frame.open) {
+                stack.pop();
+            }
+            stack.push(frame);
+            next += 1;
+        }
+        while stack.last().is_some_and(|top| top.close < n.from) {
+            stack.pop();
+        }
+        let inner = stack
+            .last()
+            .filter(|f| f.open < n.from && f.close >= n.from)
+            .map(|f| structural_name(&f.name));
+        if inner.is_some_and(|name| parents.contains(&name)) {
             continue;
         }
         out.push(json!({
@@ -1933,7 +1966,12 @@ pub fn brackets_request(input: &str) -> Reply {
         }
         "analyze" => {
             let facts = scan_bytes(text, false);
-            let (delims, comments) = merged_delims(text);
+            let (delims, comments) = merged_delims_from(text, &facts);
+            // The linter reads the structural findings (`orphans`, `lists`);
+            // the compile's speculative heal reads only `problems`/`edits`.
+            // Building the call tree over a real sefer is the bulk of the
+            // answer, so a caller that cannot use it may say so.
+            let with_structure = v.get("structure").and_then(Value::as_bool).unwrap_or(true);
             let u16s = crate::docnodes::Utf16Table::new(text);
             let lines = LineMap::new(text);
             // Each problem keeps the byte offsets its edit needs, so the edits
@@ -2008,47 +2046,60 @@ pub fn brackets_request(input: &str) -> Reply {
                 let (value, heal, closer) = mk_unclosed(&orphan);
                 problems.push((value, "unclosed", heal, closer));
             }
-            let mut inserts: HashMap<usize, String> = HashMap::new();
-            let mut edits: Vec<(usize, usize, String)> = Vec::new();
-            for (_, kind, at, closer) in &problems {
-                match *kind {
-                    "unclosed" => {
-                        inserts.entry(*at).or_default().push_str(closer);
-                    }
-                    "stray" => edits.push((*at, *at + 1, String::new())),
-                    _ => edits.push((text.len(), text.len(), "*/".to_string())),
-                }
-            }
-            for (at, s) in inserts {
-                edits.push((at, at, s));
-            }
-            edits.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
-            let mut healed = String::new();
-            let mut cursor = 0;
+            let mut healed = None;
             let mut out_edits = Vec::new();
-            for (from, to, insert) in edits {
-                if from < cursor {
-                    continue;
+            if !problems.is_empty() {
+                let mut inserts: HashMap<usize, String> = HashMap::new();
+                let mut edits: Vec<(usize, usize, String)> = Vec::new();
+                for (_, kind, at, closer) in &problems {
+                    match *kind {
+                        "unclosed" => {
+                            inserts.entry(*at).or_default().push_str(closer);
+                        }
+                        "stray" => edits.push((*at, *at + 1, String::new())),
+                        _ => edits.push((text.len(), text.len(), "*/".to_string())),
+                    }
                 }
-                healed.push_str(&text[cursor..from]);
-                healed.push_str(&insert);
-                cursor = to;
-                out_edits.push(json!({
-                    "from": u16s.at(from), "to": u16s.at(to), "insert": insert,
-                }));
+                for (at, s) in inserts {
+                    edits.push((at, at, s));
+                }
+                edits.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
+                let mut fixed = String::with_capacity(text.len());
+                let mut cursor = 0;
+                for (from, to, insert) in edits {
+                    if from < cursor {
+                        continue;
+                    }
+                    fixed.push_str(&text[cursor..from]);
+                    fixed.push_str(&insert);
+                    cursor = to;
+                    out_edits.push(json!({
+                        "from": u16s.at(from), "to": u16s.at(to), "insert": insert,
+                    }));
+                }
+                fixed.push_str(&text[cursor..]);
+                healed = Some(fixed);
             }
-            healed.push_str(&text[cursor..]);
             let problems: Vec<Value> = problems.into_iter().map(|(v, _, _, _)| v).collect();
-            let ns = crate::docnodes::nodes(text, &facts);
-            let orphans = orphan_children(text, &facts, &ns);
-            let lists = crate::edits::bracket_lists(text, &ns);
-            Reply::ok(json!({
+            // A document with nothing to repair is its own healed copy. Sending
+            // it back would double the answer on the wire (and in the browser,
+            // copy the whole document through wasm memory) for no reader, since
+            // every caller already treats a missing `healed` as the input text.
+            let mut answer = json!({
                 "problems": problems,
                 "edits": out_edits,
-                "healed": healed,
-                "orphans": orphans,
-                "lists": lists,
-            }))
+            });
+            if let Some(fixed) = healed {
+                answer["healed"] = json!(fixed);
+            }
+            if with_structure {
+                let ns = crate::docnodes::nodes(text, &facts);
+                let orphans = orphan_children(text, &facts, &ns);
+                let lists = crate::edits::bracket_lists(text, &ns);
+                answer["orphans"] = json!(orphans);
+                answer["lists"] = json!(lists);
+            }
+            Reply::ok(answer)
         }
         other => Reply::fail(format!("brackets: unknown operation {other}")),
     }

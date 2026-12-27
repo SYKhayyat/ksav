@@ -407,7 +407,6 @@ pub(crate) fn nodes(text: &str, facts: &Facts) -> Vec<Node> {
         } else {
             h.name_to
         };
-        let canon = canonical_name(&name);
         let role = match heading_role(&name) {
             Some(Role::Heading { level, fixed }) => {
                 let level = if level == 0 {
@@ -418,15 +417,20 @@ pub(crate) fn nodes(text: &str, facts: &Facts) -> Vec<Node> {
                 };
                 Role::Heading { level, fixed }
             }
-            _ => match canon {
-                "רשימה" => Role::List("bullets"),
-                "ממוספרת" => Role::List("numbered"),
-                "ממוספרת_עברית" => Role::List("hebrew"),
-                "פריט" => Role::Item,
-                "טבלה" => Role::Table,
-                "תא" | "כותרת_תא" | "מיזוג" => {
-                    let header = canon == "כותרת_תא";
-                    let merge = canon == "מיזוג";
+            // The structural roles and their English aliases are a closed
+            // list. Matching them directly keeps the bracket analysis off
+            // `facts()`/`aliases()`: building the whole facts table parses
+            // the 550 KB prelude five times, seconds of work in the browser
+            // module, on the first edit of every worker.
+            _ => match name.as_str() {
+                "רשימה" | "bullets" => Role::List("bullets"),
+                "ממוספרת" | "numbered" => Role::List("numbered"),
+                "ממוספרת_עברית" | "henum" => Role::List("hebrew"),
+                "פריט" | "item" => Role::Item,
+                "טבלה" | "mktable" => Role::Table,
+                "תא" | "cell" | "כותרת_תא" | "headcell" | "מיזוג" | "colspan_" => {
+                    let header = matches!(name.as_str(), "כותרת_תא" | "headcell");
+                    let merge = matches!(name.as_str(), "מיזוג" | "colspan_");
                     let mut span = 1;
                     if merge {
                         if let Some((a, b)) = args {

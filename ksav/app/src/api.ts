@@ -1735,6 +1735,7 @@ export interface Backend {
     op?: "enclosing" | "move-out" | "analyze",
     pos?: number,
     mode?: "innermost" | "outermost",
+    structure?: boolean,
   ): Promise<BracketsAnswer>;
   /**
    * Every heading rule: what promoting, demoting, moving, deleting, making or

@@ -37,6 +37,7 @@ fn sefer(sections: usize) -> String {
 
 #[test]
 fn heading_lists_are_linear_on_a_sefer_of_headings() {
+    let _quiet = crate::timing_lock();
     let text = sefer(600);
     let started = Instant::now();
     let answer = call(
@@ -75,6 +76,7 @@ fn heading_lists_are_linear_on_a_sefer_of_headings() {
 /// UTF-16 offsets each, and does it for the whole document at a time.
 #[test]
 fn deferred_scan_is_linear_on_many_deferred_notes() {
+    let _quiet = crate::timing_lock();
     let mut text = String::new();
     for i in 0..1_500 {
         text.push_str(&format!("#הערה_בשם(\"{i}\") "));

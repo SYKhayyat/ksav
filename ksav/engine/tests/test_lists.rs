@@ -101,7 +101,7 @@ fn every_test_file_is_listed_in_one_binary() {
         }
     }
 
-    let roots = ["main.rs", "isolated.rs"];
+    let roots = ["main.rs", "isolated.rs", "timing.rs"];
     let mut listed_in = std::collections::BTreeMap::new();
     for root in roots {
         let source = std::fs::read_to_string(dir.join(root)).expect("test root");

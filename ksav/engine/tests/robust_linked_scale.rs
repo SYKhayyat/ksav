@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 /// Hebrew paragraphs took over ten seconds.
 #[test]
 fn linked_sort_is_linear_on_many_hebrew_paragraphs() {
+    let _quiet = crate::timing_lock();
     let body = "טקסט עם מילים
 
 "

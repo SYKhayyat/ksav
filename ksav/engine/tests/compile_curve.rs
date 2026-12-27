@@ -108,6 +108,7 @@ const CEILING_MS_PER_PAGE: f64 = 40.0;
 
 #[test]
 fn the_cost_of_a_page_does_not_grow_with_the_sefer() {
+    let _quiet = crate::timing_lock();
     let cfg = DocConfig::default();
     let assets = Assets::default();
     let none: HashSet<String> = HashSet::new();
@@ -192,6 +193,7 @@ fn the_cost_of_a_page_does_not_grow_with_the_sefer() {
 
 #[test]
 fn a_keystroke_costs_the_pages_that_moved_and_not_the_sefer() {
+    let _quiet = crate::timing_lock();
     // The path a writer's typing actually takes: the client hands back the
     // fingerprints of the pages it is still holding, and only the pages that
     // changed are written. It is the one measurement where the page-writing cost

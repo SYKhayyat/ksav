@@ -27,6 +27,14 @@ path = "tests/main.rs"
 name = "isolated"
 path = "tests/isolated.rs"
 
+# Wall-clock and scaling measurements (compile curve, linearity ceilings).
+# A separate binary because Cargo runs test binaries one at a time, so these
+# measure on a machine running none of the 1,293 tests in `main`; inside the
+# binary each measurement takes `timing_lock()` so they do not overlap there.
+[[test]]
+name = "timing"
+path = "tests/timing.rs"
+
 # A server of its own in a fresh process: the in-flight compile count is
 # process-wide, and an abandoned compile from another test in `isolated`
 # would hold the one slot this test asks for.

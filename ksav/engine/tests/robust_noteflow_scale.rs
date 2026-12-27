@@ -20,6 +20,7 @@ fn call(name: &str, request: serde_json::Value) -> serde_json::Value {
 
 #[test]
 fn bulk_note_sweeps_are_linear_on_thousands_of_notes() {
+    let _quiet = crate::timing_lock();
     let count = 3_000;
     let mut text = String::new();
     for i in 0..count {

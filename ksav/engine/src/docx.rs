@@ -1356,12 +1356,7 @@ fn convert_table(tbl: &Node, notes: &Notes, styles: &Styles) -> String {
     };
     let columns = rows
         .iter()
-        .map(|r| {
-            kids(r, "w:tc")
-                .into_iter()
-                .map(|tc| span_of(tc))
-                .sum::<usize>()
-        })
+        .map(|r| kids(r, "w:tc").into_iter().map(span_of).sum::<usize>())
         .max()
         .unwrap_or(0);
     let mut cells: Vec<String> = Vec::new();

@@ -152,7 +152,25 @@ girsa-ref = { version = "=0.5.6", git = "https://github.com/SYKhayyat/sefer-crat
 embed-ui = ["dep:include_dir"]
 
 [profile.dev]
-opt-level = 1        # typst is slow to run unoptimized; keep dev builds usable
+# The engine crate itself compiles at opt-level 0 so a one-file edit relinks
+# quickly. The Typst compiler is the slow part to *run*, so dependencies keep
+# one level of optimisation; that is the per-package setting this profile exists
+# for, and debug info is off because test failures point at source lines anyway.
+opt-level = 0
+debug = 0
+
+[profile.dev.package."*"]
+opt-level = 1
+debug = 0
+
+[profile.test]
+inherits = "dev"
+opt-level = 0
+debug = 0
+
+[profile.test.package."*"]
+opt-level = 1
+debug = 0
 
 [profile.release]
 opt-level = 3

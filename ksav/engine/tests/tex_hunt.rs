@@ -104,3 +104,33 @@ fn an_anchor_keeps_no_tex_specials_either_writer_missed() {
         assert_eq!(&tex[start..end], "ksav-a_b_c_d_e", "{engine}: {tex}");
     }
 }
+
+/// A sub-entry stays a sub-entry. Both engines nest an entry under another,
+/// and the separator between the two terms is the index's syntax, not text:
+/// quoting the joined key turned it into a literal, and the whole thing
+/// printed as one flat entry with a `!` in the middle of it.
+#[test]
+fn an_index_subentry_is_written_under_its_entry() {
+    let source = "#ערך(\"שבת\", תת: \"מלאכת בורר\")[בורר]\n\n#מפתח_ענינים()\n";
+    let doc = read(source, &DocConfig::default());
+    let latex = latex::emit(&doc);
+    assert!(
+        latex.contains("\\index{שבת!מלאכת בורר}"),
+        "the sub-entry is not under its entry:\n{latex}"
+    );
+    assert!(
+        !latex.contains("\"!"),
+        "the separator was quoted as text:\n{latex}"
+    );
+    // A term of its own that holds a `!` is still quoted, so the character
+    // is printed and not taken for a separator.
+    let doc = read(
+        "#ערך(\"א!ב\")[ג]\n\n#מפתח_ענינים()\n",
+        &DocConfig::default(),
+    );
+    let latex = latex::emit(&doc);
+    assert!(
+        latex.contains("\\index{א\"!ב}"),
+        "a literal `!` in a term is makeindex syntax:\n{latex}"
+    );
+}

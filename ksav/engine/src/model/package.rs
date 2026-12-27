@@ -1528,20 +1528,33 @@ pub fn makeindex_quote(text: &str) -> String {
     out
 }
 
+/// An index mark as a native TeX index registers it: the entry as it prints,
+/// and the sub-entry it stands under (`#ערך("שבת", תת: "מלאכת בורר")`).
+///
+/// The two are kept apart here and joined by each writer with its own
+/// engine's separator — makeindex's `!` in LaTeX, ConTeXt's `+` — because the
+/// separator is the index's syntax and not part of either term's text: a
+/// quoted `!` in the middle of one flattened key is a literal `!` printed in
+/// the entry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IndexKey {
+    pub entry: String,
+    /// Empty when the mark stands on its own.
+    pub sub: String,
+}
+
 /// The key an index mark is registered under in a native TeX index.
 #[must_use]
-pub fn mark_index_key(call: &Call) -> Option<String> {
+pub fn mark_index_key(call: &Call) -> Option<IndexKey> {
     let record = mark_record(call)?;
-    let key = if record.class == "ערך" && !record.sub.is_empty() {
-        format!("{}!{}", record.entry, record.sub)
-    } else if record.class == "ציון_מקור" && !record.sub.is_empty() {
-        format!("{}!{}", record.sefer, record.sub)
+    let (entry, sub) = if record.class == "ערך" {
+        (record.entry, record.sub)
     } else if record.class == "ציון_מקור" {
-        record.sefer
+        (record.sefer, record.sub)
     } else {
-        record.entry
+        (record.entry, String::new())
     };
-    Some(makeindex_quote(&key))
+    Some(IndexKey { entry, sub })
 }
 
 /// The deepest heading level a flow contains, at least 1. A package writer

@@ -492,7 +492,16 @@ impl Writer<'_> {
     /// capability table reports for the call, in its order.
     fn call(&mut self, c: &Call) {
         if let Some(key) = super::package::mark_index_key(c) {
-            self.put(&tex!["\\index{", text(&key), "}"]);
+            let joined = if key.sub.is_empty() {
+                key.entry
+            } else {
+                format!("{}!{}", key.entry, key.sub)
+            };
+            self.put(&tex![
+                "\\index{",
+                text(&super::package::makeindex_quote(&joined)),
+                "}"
+            ]);
         }
         if !self.channels.own.context.contains_key(c.command.name()) && self.headings.settle(c) {
             for name in self.headings.unknown(c) {

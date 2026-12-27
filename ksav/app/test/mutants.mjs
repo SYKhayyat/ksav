@@ -686,12 +686,17 @@ const MUTANTS = [
     run: ["node", "test/run.mjs", "messagekeys"],
     steps: [{ replace: "src/structure.ts", from: 'why: "why.notIn.list"', to: 'why: "why.notIn.lst"' }],
   },
+  // `messagekeys-style-error-misspelt` mutated `styles.ts`'s `return
+  // "styleNameTaken"`, which is deleted (#442): the styles name-error answer is
+  // the engine's `/styles` service now (`engine/src/docmodel.rs`), and this
+  // harness only rewrites files under `app/src`. The fence still sweeps the
+  // app's runtime keys; the git status key below is one of them.
   {
-    id: "messagekeys-style-error-misspelt",
+    id: "messagekeys-git-status-misspelt",
     fence: "messagekeys",
-    why: "naming a style after one that exists answers with the raw key `styleNameTakn` instead of a sentence",
+    why: "a conflicted file's status key `git.st.conflictd` is in neither dictionary, so the writer reads the raw key instead of a word",
     run: ["node", "test/run.mjs", "messagekeys"],
-    steps: [{ replace: "src/styles.ts", from: 'return "styleNameTaken"', to: 'return "styleNameTakn"' }],
+    steps: [{ replace: "src/git.ts", from: 'return "git.st.conflicted"', to: 'return "git.st.conflictd"' }],
   },
   // `typing-enter-splits-inside-a-note` mutated `lists.ts::canSplitItem`, which
   // is deleted (#444): whether Enter may split inside a note in a bullet is the

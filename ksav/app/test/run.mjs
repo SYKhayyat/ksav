@@ -17,7 +17,6 @@ import { staleOutputs } from "../tools/generated.mjs";
 import { publicRoot } from "../tools/publicroot.mjs";
 import { engineInBundle, skips } from "./pageserve.mjs";
 import { engineBinary } from "./rules/engine.mjs";
-import { restoreStubs } from "./fakeedits.mjs";
 
 // The stylesheets reference fonts and icons root-absolute (`/fonts/…`), which
 // Vite resolves against `public/`. esbuild resolves it against the filesystem
@@ -144,6 +143,11 @@ await build({
   external: ["@codemirror/*", "@lezer/*", "@tauri-apps/*"],
   logLevel: "warning",
 });
+
+// Imported after the build: `fakeedits.mjs` imports `.tmp-test/runtime.mjs`,
+// which this build writes. A static import here ran before the build and
+// crashed the whole suite with ERR_MODULE_NOT_FOUND on a clean tree.
+const { restoreStubs } = await import("./fakeedits.mjs");
 
 const all = (await readdir(HERE)).filter((f) => f.endsWith(".test.mjs")).sort();
 const files = FILTER.length ? all.filter((f) => FILTER.some((q) => f.includes(q))) : all;

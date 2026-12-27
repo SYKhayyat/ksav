@@ -20,8 +20,8 @@
 // maps by hand (`rcImportNotJson` / `rcImportNotRibbon`).
 //
 // # mutants: `structure.ts` `why: "why.notIn.list"` → `"why.notIn.lst"`
-// (red here; i18nkeys never sees it); `styles.ts` `return "styleNameTaken"` →
-// `return "styleNameTakn"` (red here).
+// (red here; i18nkeys never sees it); `git.ts` `return "git.st.conflicted"` →
+// `return "git.st.conflictd"` (red here).
 
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";

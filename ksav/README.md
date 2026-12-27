@@ -767,7 +767,7 @@ One is Emacs inside Ksav; this is Ksav inside Emacs.
 - [x] **Licensed** — MIT OR Apache-2.0, with the bundled fonts' OFL/GUST notices
       shipped in the installers *and* rendered in the app. See [Licence](#licence).
 - [x] **CI, running and green** — `ci.yml` runs on every push and is green across
-      all twelve<!--=ciJobs--> jobs: the typechecker and the editor's test suite, the
+      all thirteen<!--=ciJobs--> jobs: the typechecker and the editor's test suite, the
       engine's own test suite, formatting and
       `clippy -D warnings`, the engine
       again on macOS **and on Windows**, a build-and-run check of the browser (wasm)

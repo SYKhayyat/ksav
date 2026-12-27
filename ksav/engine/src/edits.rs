@@ -3774,18 +3774,26 @@ pub fn commandedit_request(input: &str) -> Reply {
                     Reply::ok(json!({ "edit": { "text": t, "caret": caret } }))
                 }
                 _ => {
-                    let Some(&(bf, bt)) = n.bodies.last() else {
+                    if n.bodies.is_empty() {
                         return Reply::ok(json!({ "edit": Value::Null }));
-                    };
+                    }
                     if let Some((a, b)) = n.args {
                         if text[a..b].contains('[') {
                             return Reply::ok(json!({ "edit": Value::Null }));
                         }
                     }
-                    let kept = &text[bf..bt];
+                    // A command can carry more than one body (`#גמרא[ברכות][ב.]`)
+                    // and every body is the writer's text. Unwrapping kept only
+                    // the last one, dropping the words of the ones before it.
+                    let kept: String = n
+                        .bodies
+                        .iter()
+                        .map(|&(bf, bt)| &text[bf..bt])
+                        .collect::<Vec<_>>()
+                        .join(" ");
                     let mut t = String::new();
                     t.push_str(&text[..n.from]);
-                    t.push_str(kept);
+                    t.push_str(&kept);
                     t.push_str(&text[n.to..]);
                     let caret = u16(&t, n.from.min(t.len()));
                     let to16 = caret + kept.chars().map(char::len_utf16).sum::<usize>();
@@ -5136,6 +5144,16 @@ mod tests {
             Some(1),
             "{folded}"
         );
+    }
+
+    #[test]
+    fn command_edit_unwrap_keeps_every_body() {
+        let text = "לפני #גמרא[ברכות][ב.] אחרי";
+        let pos = u16p(text, text.find("ברכות").unwrap());
+        let answer = value(commandedit_request(
+            &json!({"text": text, "op": "unwrap", "from": pos, "to": pos}).to_string(),
+        ));
+        assert_eq!(answer["edit"]["text"], "לפני ברכות ב. אחרי", "{answer}");
     }
 
     #[test]

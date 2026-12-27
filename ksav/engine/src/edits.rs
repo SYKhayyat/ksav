@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 
 use crate::docmodel::{gematria, hebrew_numeral, marks_of, with_marks};
 use crate::docnodes::{
-    byte_to_utf16, nodes, split_args, split_args_raw, utf16_to_byte, Node, Role,
+    byte_to_utf16, nodes, split_args, split_args_raw, utf16_to_byte, Node, Role, Utf16Table,
 };
 use crate::noteindex::Rules;
 use crate::scan::{scan_bytes, Facts};
@@ -963,12 +963,13 @@ pub fn listedit_request(input: &str) -> Reply {
                 return Reply::ok(json!({ "list": Value::Null }));
             };
             let here = item_at(&l, pos, text, Some(&facts), &ns);
+            let u16s = Utf16Table::new(text);
             Reply::ok(json!({
-                "list": list_json(text, &l),
+                "list": list_json(&u16s, &l),
                 "item": here.map(|(it, i)| json!({
                     "item": {
-                        "from": u16(text, it.from), "to": u16(text, it.to),
-                        "bodyFrom": u16(text, it.body_from), "bodyTo": u16(text, it.body_to),
+                        "from": u16s.at(it.from), "to": u16s.at(it.to),
+                        "bodyFrom": u16s.at(it.body_from), "bodyTo": u16s.at(it.body_to),
                     },
                     "index": i,
                 })),
@@ -1057,22 +1058,22 @@ pub fn listedit_request(input: &str) -> Reply {
     }
 }
 
-fn list_json(text: &str, l: &ListInfo) -> Value {
+fn list_json(u16s: &Utf16Table, l: &ListInfo) -> Value {
     json!({
-        "from": u16(text, l.from),
-        "to": u16(text, l.to),
-        "argsFrom": u16(text, l.args_from),
-        "argsTo": u16(text, l.args_to),
+        "from": u16s.at(l.from),
+        "to": u16s.at(l.to),
+        "argsFrom": u16s.at(l.args_from),
+        "argsTo": u16s.at(l.args_to),
         "kind": l.kind,
         "name": l.name,
         "lang": l.lang,
         "depth": l.depth,
         "indent": l.indent,
         "items": l.items.iter().map(|it| json!({
-            "from": u16(text, it.from),
-            "to": u16(text, it.to),
-            "bodyFrom": u16(text, it.body_from),
-            "bodyTo": u16(text, it.body_to),
+            "from": u16s.at(it.from),
+            "to": u16s.at(it.to),
+            "bodyFrom": u16s.at(it.body_from),
+            "bodyTo": u16s.at(it.body_to),
         })).collect::<Vec<_>>(),
     })
 }

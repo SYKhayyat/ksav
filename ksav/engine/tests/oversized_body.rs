@@ -36,7 +36,6 @@ fn one_worker_server() -> u16 {
 
 #[test]
 fn an_oversized_declared_body_does_not_hold_the_worker() {
-    let _env = crate::env_lock();
     let port = one_worker_server();
 
     // A request that promises a hundred megabytes and sends nothing at all.

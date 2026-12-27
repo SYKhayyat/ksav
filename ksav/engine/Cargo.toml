@@ -27,6 +27,13 @@ path = "tests/main.rs"
 name = "isolated"
 path = "tests/isolated.rs"
 
+# A server of its own in a fresh process: the in-flight compile count is
+# process-wide, and an abandoned compile from another test in `isolated`
+# would hold the one slot this test asks for.
+[[test]]
+name = "oversized_body"
+path = "tests/oversized_body.rs"
+
 [dependencies]
 # The one lexer: `ksav-lex` is the lexical core of `src/scan.rs`, shared with
 # the small in-editor wasm module (`ksav/lexwasm`) so the editor's synchronous

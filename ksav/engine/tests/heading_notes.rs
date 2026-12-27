@@ -84,3 +84,27 @@ fn a_sticky_heading_with_a_page_long_note_does_not_repeat_empty_pages() {
         Err(_) => panic!("a heading with a page-long note never finished laying out"),
     }
 }
+
+/// The plain-Typst minimal repro from #386, with no Ksav prelude involved: a
+/// run of headings that carries notes crosses a page break, and a note must
+/// never print on the page before its heading. Before the typst-layout fix
+/// this failed with `Note A` alone on page 1 and both headings on page 2.
+#[test]
+fn plain_typst_sticky_heading_run_leaves_note_behind() {
+    let source = "#set page(height: 300pt)\n\
+                  #v(150pt)\n\
+                  Body before.\n\n\
+                  === Head A#footnote[Note A.]\n\
+                  === Head B#footnote[Note B.]\n\
+                  Body after.\n";
+    let doc = probe::layout_plain(source).expect("plain Typst document compiles");
+    let runs = probe::text_runs(&doc);
+    for (anchor, note) in [("Head A", "Note A"), ("Head B", "Note B")] {
+        let a = page_of(&runs, anchor);
+        let s = page_of(&runs, note);
+        assert!(
+            s >= a,
+            "note {note:?} printed on page {s}, its heading {anchor:?} on page {a} (issue #386)"
+        );
+    }
+}

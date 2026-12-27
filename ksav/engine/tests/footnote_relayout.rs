@@ -18,23 +18,27 @@ fn page_of(runs: &[probe::TextRun], needle: &str) -> usize {
 
 /// A plain Typst reproduction of #387: the paragraph sits just above the page
 /// break, carries four notes, and a relayout pushes the line to page 2 after
-/// the first note's entry has already been placed on page 1.
+/// the first note's entry has already been placed on page 1. The issue's
+/// failing heights are 584, 616, 648 and 656pt; the scan also covers the
+/// heights in between because the exact boundary depends on text metrics.
 #[test]
 fn a_relayout_moves_a_multi_note_line_and_leaves_its_first_note_behind() {
     let words = "word ".repeat(45);
-    let source = format!(
-        "#set page(height: 842pt, width: 595pt, margin: 72pt)\n\
-         #v(600pt)\n\
-         Anchorword#footnote[Firstnote {words}] then#footnote[Second {words}] \
-         more#footnote[Third {words}] and#footnote[Fourth {words}] \
-         text text text text text text text text text text text text text text text text text text text text\n"
-    );
-    let doc = probe::layout_plain(&source).expect("plain Typst document compiles");
-    let runs = probe::text_runs(&doc);
-    let anchor = page_of(&runs, "Anchorword");
-    let first = page_of(&runs, "Firstnote");
-    assert!(
-        first >= anchor,
-        "Firstnote is on p{first}, its anchor on p{anchor} (issue #387)",
-    );
+    for height in (560..=700).step_by(4) {
+        let source = format!(
+            "#set page(height: 842pt, width: 595pt, margin: 72pt)\n\
+             #v({height}pt)\n\
+             Anchorword#footnote[Firstnote {words}] then#footnote[Second {words}] \
+             more#footnote[Third {words}] and#footnote[Fourth {words}] \
+             text text text text text text text text text text text text text text text text text text text text\n"
+        );
+        let doc = probe::layout_plain(&source).expect("plain Typst document compiles");
+        let runs = probe::text_runs(&doc);
+        let anchor = page_of(&runs, "Anchorword");
+        let first = page_of(&runs, "Firstnote");
+        assert!(
+            first >= anchor,
+            "v({height}pt): Firstnote is on p{first}, its anchor on p{anchor} (issue #387)",
+        );
+    }
 }

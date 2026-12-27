@@ -2451,9 +2451,17 @@ fn from_org(text: &str) -> Value {
         }
         let cols = table.0.iter().map(Vec::len).max().unwrap_or(0);
         let mut cells: Vec<String> = Vec::new();
-        for row in &table.0 {
+        for (r, row) in table.0.iter().enumerate() {
             for c in 0..cols {
-                cells.push(format!("תא[{}]", row.get(c).cloned().unwrap_or_default()));
+                let command = if table.1 && r == 0 {
+                    "כותרת_תא"
+                } else {
+                    "תא"
+                };
+                cells.push(format!(
+                    "{command}[{}]",
+                    row.get(c).cloned().unwrap_or_default()
+                ));
             }
         }
         let mut grid: Vec<String> = Vec::new();
@@ -2490,17 +2498,7 @@ fn from_org(text: &str) -> Value {
                 body.push(lines[j].clone());
                 j += 1;
             }
-            let converted: Vec<String> = body
-                .iter()
-                .map(|l| {
-                    let raw = ctx.raw_ksav(l);
-                    escape_marked(&raw)
-                })
-                .collect();
             let block = match begin.as_str() {
-                "quote" => format!("#ציטוט[\n{}\n]", converted.join("\n")),
-                "center" => format!("#מרכז[{}]", converted.join("#מעבר_שורה\n")),
-                "verse" => converted.join("#מעבר_שורה\n"),
                 "src" | "example" => format!(
                     "#קוד[{}]",
                     body.iter()
@@ -2508,9 +2506,28 @@ fn from_org(text: &str) -> Value {
                         .collect::<Vec<_>>()
                         .join("#מעבר_שורה\n")
                 ),
-                other => {
-                    ctx.drop_(&format!("#+begin_{other} blocks"));
-                    converted.join("\n")
+                _ => {
+                    // Only blocks whose text is prose get the inline reader.
+                    // Running it over code or an unknown block resolved and
+                    // marked footnotes that only appeared as code, so a real
+                    // definition elsewhere was treated as already cited and
+                    // vanished from the document.
+                    let converted: Vec<String> = body
+                        .iter()
+                        .map(|l| {
+                            let raw = ctx.raw_ksav(l);
+                            escape_marked(&raw)
+                        })
+                        .collect();
+                    match begin.as_str() {
+                        "quote" => format!("#ציטוט[\n{}\n]", converted.join("\n")),
+                        "center" => format!("#מרכז[{}]", converted.join("#מעבר_שורה\n")),
+                        "verse" => converted.join("#מעבר_שורה\n"),
+                        other => {
+                            ctx.drop_(&format!("#+begin_{other} blocks"));
+                            converted.join("\n")
+                        }
+                    }
                 }
             };
             out.push(block);
@@ -2518,15 +2535,19 @@ fn from_org(text: &str) -> Value {
             continue;
         }
         if line.to_lowercase().trim().starts_with(":properties:") {
-            flush_para(&mut para, &mut out, &mut ctx);
-            flush_list(&mut list, &mut out);
-            flush_table(&mut table, &mut out);
-            ctx.drop_(DROPPED_PROPERTY_DRAWERS);
-            while i < lines.len() && !lines[i].to_lowercase().trim().starts_with(":end:") {
-                i += 1;
+            // Only a drawer that actually ends at `:END:` is a drawer. Without
+            // the end line the old loop ran to the end of the file and dropped
+            // every word after the opening line with no way to notice.
+            let closing =
+                (i + 1..lines.len()).find(|&k| lines[k].to_lowercase().trim().starts_with(":end:"));
+            if let Some(end) = closing {
+                flush_para(&mut para, &mut out, &mut ctx);
+                flush_list(&mut list, &mut out);
+                flush_table(&mut table, &mut out);
+                ctx.drop_(DROPPED_PROPERTY_DRAWERS);
+                i = end + 1;
+                continue;
             }
-            i += 1;
-            continue;
         }
         if let Some(&stop) = definition_end.get(&i) {
             flush_para(&mut para, &mut out, &mut ctx);
@@ -3320,6 +3341,38 @@ mod tests {
         assert!(!table.contains(r"א \\|"), "{table}");
     }
 
+    /// Code and example blocks are literal text. Running the prose reader over
+    /// them resolved a `[fn:1]` that was only source code and marked the real
+    /// definition as cited, so the note disappeared from the imported document.
+    #[test]
+    fn a_footnote_marker_inside_a_code_block_is_not_a_citation() {
+        let org = "#+begin_src\n[fn:1]\n#+end_src\n\nbody[fn:1]\n\n[fn:1] note\n";
+        let answer = convert("org", "ksav", org);
+        let body = answer["body"].as_str().unwrap();
+        assert!(body.contains(r"#קוד[\[fn:1\]]"), "{body}");
+        assert!(body.contains("#הערה[note]"), "{body}");
+        assert!(body.contains("body#הערה[note]"), "{body}");
+    }
+
+    /// An unterminated property drawer is malformed, but the words after it
+    /// are still the writer's. The old skip ran to end of file and deleted all
+    /// of them.
+    #[test]
+    fn an_unterminated_property_drawer_does_not_swallow_the_rest_of_the_file() {
+        let answer = convert("org", "ksav", ":PROPERTIES:\n:x: 1\ntext after\n");
+        let body = answer["body"].as_str().unwrap();
+        assert!(body.contains("text after"), "{body}");
+        let valid = convert("org", "ksav", ":PROPERTIES:\n:x: 1\n:END:\n\n* ראשון\n");
+        let kept = valid["body"].as_str().unwrap();
+        assert!(kept.contains("#כותרת1[ראשון]"), "{kept}");
+        assert!(!kept.contains(":x:"), "{kept}");
+        let dropped = valid["dropped"].as_array().unwrap();
+        assert!(
+            dropped.iter().any(|d| d == "property drawers"),
+            "{dropped:?}"
+        );
+    }
+
     #[test]
     fn org_import_ignores_a_byte_order_mark() {
         let heading = convert("org", "ksav", "\u{feff}* ראשון\n\nטקסט\n");
@@ -3482,6 +3535,41 @@ mod tests {
         let tight = convert("org", "ksav", "א[fn:y:tight]ב");
         let body = tight["body"].as_str().unwrap();
         assert!(body.contains("#הערה[tight]ב"), "{body}");
+    }
+
+    /// Org marks a table's header row with a rule after it. The rule is
+    /// reported as dropped, but the header cells it marked are still header
+    /// cells and have to keep their command.
+    #[test]
+    fn an_org_table_header_row_keeps_its_header_cells() {
+        let org = "| a | b |\n|---+---|\n| c | d |\n";
+        let body = convert("org", "ksav", org)["body"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(body.contains("כותרת_תא[a]"), "{body}");
+        assert!(body.contains("כותרת_תא[b]"), "{body}");
+        assert!(body.contains("תא[c]") && body.contains("תא[d]"), "{body}");
+        assert!(!body.contains("כותרת_תא[c]"), "{body}");
+    }
+
+    /// A multi-line note that stands at the start of a line is written as a
+    /// numbered `[fn:1]` reference there with its definition at the foot. The
+    /// reader took that bare reference line for an empty definition and ate
+    /// the paragraph after it, losing the body and the real definition.
+    #[test]
+    fn a_multiline_note_at_line_start_round_trips_through_org() {
+        let source = "#הערה[ערה\nממשיכה]\n\nגוף\n";
+        let org = convert("ksav", "org", source)["text"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let back = convert("org", "ksav", &org);
+        let body = back["body"].as_str().unwrap();
+        assert!(body.contains("ערה"), "{body}");
+        assert!(body.contains("ממשיכה"), "{body}");
+        assert!(body.contains("גוף"), "{body}");
+        assert_eq!(body.matches("#הערה[ערה ממשיכה]").count(), 1, "{body}");
     }
 
     /// A value out of the Org file never becomes live markup on the way in.
@@ -4058,25 +4146,6 @@ mod tests {
         assert!(!out.contains("[fn::"), "{out}");
         assert_eq!(out.matches("שורה ראשונה").count(), 1, "{out}");
         assert!(out.contains("[fn:1] שורה ראשונה"), "{out}");
-    }
-
-    /// A multi-line note that stands at the start of a line is written as a
-    /// numbered `[fn:1]` reference there with its definition at the foot. The
-    /// reader took that bare reference line for an empty definition and ate
-    /// the paragraph after it, losing the body and the real definition.
-    #[test]
-    fn a_multiline_note_at_line_start_round_trips_through_org() {
-        let source = "#הערה[ערה\nממשיכה]\n\nגוף\n";
-        let org = convert("ksav", "org", source)["text"]
-            .as_str()
-            .unwrap()
-            .to_string();
-        let back = convert("org", "ksav", &org);
-        let body = back["body"].as_str().unwrap();
-        assert!(body.contains("ערה"), "{body}");
-        assert!(body.contains("ממשיכה"), "{body}");
-        assert!(body.contains("גוף"), "{body}");
-        assert_eq!(body.matches("#הערה[ערה ממשיכה]").count(), 1, "{body}");
     }
 
     /// A multi-line Org note at the start of a line is still a definition, so

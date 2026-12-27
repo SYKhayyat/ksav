@@ -70,12 +70,15 @@ fn a_sticky_heading_with_a_page_long_note_does_not_repeat_empty_pages() {
     body.push_str(&"מילה ".repeat(3000));
     body.push_str("]]\nטקסט גוף אחרי הכותרת.");
 
+    // The layout itself takes about two seconds here; the deadline only exists
+    // to catch the old non-terminating loop, so leave it generous enough for a
+    // loaded CI machine (#546).
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
         let laid = probe::layout(&body, &DocConfig::default());
         let _ = tx.send(laid.is_ok());
     });
-    match rx.recv_timeout(Duration::from_secs(20)) {
+    match rx.recv_timeout(Duration::from_secs(60)) {
         Ok(true) => {}
         Ok(false) => panic!("the document did not compile"),
         Err(_) => panic!("a heading with a page-long note never finished laying out"),

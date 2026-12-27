@@ -979,6 +979,98 @@ fn text_of(node: &Node) -> String {
 /// their own, so one map cannot hold both.
 type Notes = HashMap<String, String>;
 
+/// The text of an Office Math (`m:oMath`) expression, as Typst math notation.
+///
+/// Word stores equations in OMML, under `m:` tags with `m:r` runs and `m:t`
+/// text. The reader only visited `w:r`/`w:t`, so a formula in an imported
+/// document vanished without even reaching `dropped`. Keep the expression —
+/// fractions, scripts and radicals written so they still compile as math — and
+/// let the common containers survive as their text.
+fn omml_text(node: &Node) -> String {
+    let mut out = String::new();
+    for child in &node.children {
+        let Child::Node(n) = child else { continue };
+        match n.tag.as_str() {
+            "m:t" => out.push_str(&text_of(n)),
+            "m:f" => {
+                let num = kids(n, "m:num")
+                    .into_iter()
+                    .next()
+                    .map(omml_text)
+                    .unwrap_or_default();
+                let den = kids(n, "m:den")
+                    .into_iter()
+                    .next()
+                    .map(omml_text)
+                    .unwrap_or_default();
+                if den.trim().is_empty() {
+                    out.push_str(&num);
+                } else {
+                    out.push_str(&format!("({})/({})", num.trim(), den.trim()));
+                }
+            }
+            "m:sSup" | "m:sSub" | "m:sSubSup" => {
+                let base = kids(n, "m:e")
+                    .into_iter()
+                    .next()
+                    .map(omml_text)
+                    .unwrap_or_default();
+                out.push_str(&base);
+                if let Some(sub) = kids(n, "m:sub").into_iter().next() {
+                    out.push_str(&format!("_({})", omml_text(sub).trim()));
+                }
+                if let Some(sup) = kids(n, "m:sup").into_iter().next() {
+                    out.push_str(&format!("^({})", omml_text(sup).trim()));
+                }
+            }
+            "m:rad" => {
+                let body = kids(n, "m:e")
+                    .into_iter()
+                    .next()
+                    .map(omml_text)
+                    .unwrap_or_default();
+                let degree = kids(n, "m:deg")
+                    .into_iter()
+                    .next()
+                    .map(omml_text)
+                    .unwrap_or_default();
+                if degree.trim().is_empty() {
+                    out.push_str(&format!("sqrt({})", body.trim()));
+                } else {
+                    out.push_str(&format!("root({}, {})", degree.trim(), body.trim()));
+                }
+            }
+            "m:d" => {
+                let body = kids(n, "m:e")
+                    .into_iter()
+                    .map(omml_text)
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let delim = kids(n, "m:dPr")
+                    .into_iter()
+                    .next()
+                    .and_then(|pr| kids(pr, "m:begChr").into_iter().next())
+                    .and_then(|c| c.attr("m:val"))
+                    .filter(|c| !c.is_empty())
+                    .unwrap_or("(");
+                let close = kids(n, "m:dPr")
+                    .into_iter()
+                    .next()
+                    .and_then(|pr| kids(pr, "m:endChr").into_iter().next())
+                    .and_then(|c| c.attr("m:val"))
+                    .filter(|c| !c.is_empty())
+                    .unwrap_or(")");
+                out.push_str(&format!("{delim}{}{close}", body.trim()));
+            }
+            "m:r" | "m:e" | "m:num" | "m:den" | "m:sub" | "m:sup" | "m:deg" => {
+                out.push_str(&omml_text(n));
+            }
+            _ => out.push_str(&omml_text(n)),
+        }
+    }
+    out
+}
+
 /// A paragraph's runs, converted and concatenated, footnote markers included.
 fn paragraph_text(p: &Node, notes: &Notes, styles: &Styles) -> String {
     let mut out = String::new();
@@ -998,6 +1090,19 @@ fn paragraph_text(p: &Node, notes: &Notes, styles: &Styles) -> String {
 fn inline_text(node: &Node, notes: &Notes, styles: &Styles, out: &mut String) {
     for child in &node.children {
         let Child::Node(c) = child else { continue };
+        if c.tag == "m:oMath" || c.tag == "m:oMathPara" {
+            let math = omml_text(c);
+            let math = math.trim();
+            if !math.is_empty() {
+                let command = if c.tag == "m:oMathPara" {
+                    "נוסחה"
+                } else {
+                    "נוסחה_בשורה"
+                };
+                out.push_str(&format!("#{command}(\"{}\")", escape::in_a_string(math)));
+            }
+            continue;
+        }
         if c.tag == "w:r" {
             let reference =
                 find(c, "w:footnoteReference").or_else(|| find(c, "w:endnoteReference"));
@@ -1235,9 +1340,23 @@ fn convert_table(tbl: &Node, notes: &Notes, styles: &Styles) -> String {
     if rows.is_empty() {
         return String::new();
     }
+    // A merged cell occupies more than one grid column (`w:gridSpan`), and the
+    // `.docx` writer emits one for every merged Ksav cell. Counting `w:tc`
+    // elements instead of their spans made the next row's cells slide left
+    // into the merged cell's row.
+    let span_of = |tc: &Node| -> usize {
+        kids(tc, "w:tcPr")
+            .into_iter()
+            .flat_map(|pr| kids(pr, "w:gridSpan"))
+            .next()
+            .and_then(|span| span.attr("w:val"))
+            .and_then(|v| v.parse::<usize>().ok())
+            .filter(|n| *n >= 1)
+            .unwrap_or(1)
+    };
     let columns = rows
         .iter()
-        .map(|r| kids(r, "w:tc").len())
+        .map(|r| kids(r, "w:tc").into_iter().map(span_of).sum::<usize>())
         .max()
         .unwrap_or(0);
     let mut cells: Vec<String> = Vec::new();
@@ -1246,32 +1365,43 @@ fn convert_table(tbl: &Node, notes: &Notes, styles: &Styles) -> String {
         let row_header = kids(row, "w:trPr")
             .into_iter()
             .any(|tr| kids(tr, "w:tblHeader").into_iter().next().is_some());
-        for i in 0..columns {
-            let (text, header) = match tcs.get(i) {
-                Some(tc) => {
-                    // A cell may hold paragraphs and a nested table. Only the
-                    // direct `w:p` children were read, so a nested table's
-                    // text vanished without a word in `dropped`.
-                    let mut pieces: Vec<String> = Vec::new();
-                    for child in &tc.children {
-                        let Child::Node(n) = child else { continue };
-                        let piece = if n.tag == "w:p" {
-                            paragraph_text(n, notes, styles)
-                        } else if n.tag == "w:tbl" {
-                            convert_table(n, notes, styles)
-                        } else {
-                            String::new()
-                        };
-                        if !piece.trim().is_empty() {
-                            pieces.push(piece);
-                        }
-                    }
-                    (pieces.join(" "), row_header || cell_is_header(tc))
+        let mut placed = 0usize;
+        for tc in &tcs {
+            let span = span_of(tc).min(columns.saturating_sub(placed).max(1));
+            let header = row_header || cell_is_header(tc);
+            // A cell may hold paragraphs and a nested table. Only the
+            // direct `w:p` children were read, so a nested table's
+            // text vanished without a word in `dropped`.
+            let mut pieces: Vec<String> = Vec::new();
+            for child in &tc.children {
+                let Child::Node(n) = child else { continue };
+                let piece = if n.tag == "w:p" {
+                    paragraph_text(n, notes, styles)
+                } else if n.tag == "w:tbl" {
+                    convert_table(n, notes, styles)
+                } else {
+                    String::new()
+                };
+                if !piece.trim().is_empty() {
+                    pieces.push(piece);
                 }
-                None => (String::new(), row_header),
-            };
+            }
+            let text = pieces.join(" ");
             let command = if header { "כותרת_תא" } else { "תא" };
             cells.push(format!("{command}[{text}]"));
+            placed += span;
+            for _ in 1..span {
+                cells.push(format!("{command}[]"));
+            }
+        }
+        while placed < columns {
+            let command = if row_header {
+                "כותרת_תא"
+            } else {
+                "תא"
+            };
+            cells.push(format!("{command}[]"));
+            placed += 1;
         }
     }
     let mut lines: Vec<String> = Vec::new();
@@ -1438,34 +1568,39 @@ pub(crate) fn convert_document(
 
         if let Some(num_pr) = num_pr {
             let num_id = val(kids(num_pr, "w:numId").into_iter().next()).unwrap_or_default();
-            let level: i64 = val(kids(num_pr, "w:ilvl").into_iter().next())
-                .unwrap_or_else(|| "0".to_string())
-                .parse()
-                .unwrap_or(0);
-            // A sub-item belongs to the list it is indented under: a change of
-            // `w:numId` at a deeper level is how Word writes a sub-list, not a
-            // new list (#419). Ksav's lists are one level, so the depth flattens
-            // and the report says so, in the words the Org reader uses.
-            if level > 0 {
-                note_dropped(&mut dropped, DROPPED_NESTED_LIST_LEVELS);
-            }
-            if level == 0
-                && list.num_id.is_some()
-                && list.num_id.as_deref() != Some(num_id.as_str())
-            {
-                flush_list(&mut list, &mut out);
-            }
-            if list.num_id.is_none() {
-                list.num_id = Some(num_id.clone());
-                if let Some(entry) = numbering.get(&num_id) {
-                    list.kind = entry.kind;
-                    list.start = entry.start;
+            // Word writes `numId 0` to cancel the list numbering of one
+            // paragraph inside a list. It is not a list item, and treating the
+            // empty id as one put an ordinary paragraph into a bullet.
+            if !num_id.is_empty() && num_id != "0" {
+                let level: i64 = val(kids(num_pr, "w:ilvl").into_iter().next())
+                    .unwrap_or_else(|| "0".to_string())
+                    .parse()
+                    .unwrap_or(0);
+                // A sub-item belongs to the list it is indented under: a change of
+                // `w:numId` at a deeper level is how Word writes a sub-list, not a
+                // new list (#419). Ksav's lists are one level, so the depth flattens
+                // and the report says so, in the words the Org reader uses.
+                if level > 0 {
+                    note_dropped(&mut dropped, DROPPED_NESTED_LIST_LEVELS);
                 }
+                if level == 0
+                    && list.num_id.is_some()
+                    && list.num_id.as_deref() != Some(num_id.as_str())
+                {
+                    flush_list(&mut list, &mut out);
+                }
+                if list.num_id.is_none() {
+                    list.num_id = Some(num_id.clone());
+                    if let Some(entry) = numbering.get(&num_id) {
+                        list.kind = entry.kind;
+                        list.start = entry.start;
+                    }
+                }
+                if !text.is_empty() {
+                    list.items.push(text);
+                }
+                continue;
             }
-            if !text.is_empty() {
-                list.items.push(text);
-            }
-            continue;
         }
         flush_list(&mut list, &mut out);
 
@@ -1913,6 +2048,22 @@ pub(crate) mod tests {
         assert!(out.contains("ה\u{00ad}ו"), "{out}");
     }
 
+    /// Word stores equations as OMML (`m:r`/`m:t`), not as `w:r`/`w:t`. The
+    /// reader visited only the WordprocessingML runs, so every equation in an
+    /// imported document disappeared without a word in `dropped`.
+    #[test]
+    fn an_office_math_equation_is_imported_as_a_formula() {
+        let equation = "<m:oMath>            <m:r><m:t>x</m:t></m:r>            <m:f><m:num><m:r><m:t>a</m:t></m:r></m:num>            <m:den><m:r><m:t>b</m:t></m:r></m:den></m:f>            <m:r><m:t>+</m:t></m:r><m:r><m:t>y</m:t></m:r>        </m:oMath>";
+        let body = format!("<w:p><w:r><w:t>לפני </w:t></w:r>{equation}</w:p>");
+        let out = convert(&doc(&body)).body;
+        assert!(out.contains("#נוסחה_בשורה"), "{out}");
+        assert!(
+            out.contains("x") && out.contains("a") && out.contains("b"),
+            "{out}"
+        );
+        assert!(out.contains("y"), "{out}");
+    }
+
     #[test]
     fn markup_characters_in_word_text_are_escaped() {
         // A `]` in the text would close the enclosing call and a `#` would start
@@ -1970,6 +2121,28 @@ pub(crate) mod tests {
         .body;
         let lists = two.matches("#רשימה(").count() + two.matches("#ממוספרת(").count();
         assert_eq!(lists, 2, "{two}");
+    }
+
+    /// `w:numId w:val="0"` is Word's way of cancelling the numbering of a
+    /// paragraph inside a list. Reading the empty id as a list made an ordinary
+    /// paragraph a bullet item.
+    #[test]
+    fn a_paragraph_whose_numbering_is_zero_is_not_a_list_item() {
+        let item = |t: &str| {
+            format!(
+                "<w:p><w:pPr><w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"1\"/></w:numPr></w:pPr>                 <w:r><w:t>{t}</w:t></w:r></w:p>"
+            )
+        };
+        let cancelled = "<w:p><w:pPr><w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"0\"/></w:numPr></w:pPr>             <w:r><w:t>טקסט רגיל</w:t></w:r></w:p>";
+        let body = format!("{}{}{}", item("אחד"), cancelled, item("שנים"));
+        let out = convert(&doc(&body)).body;
+        assert!(!out.contains("פריט[טקסט רגיל]"), "{out}");
+        assert!(out.contains("טקסט רגיל"), "{out}");
+        assert!(
+            out.contains("פריט[אחד]") && out.contains("פריט[שנים]"),
+            "{out}"
+        );
+        assert_eq!(out.matches("פריט[").count(), 2, "{out}");
     }
 
     #[test]
@@ -2171,6 +2344,40 @@ pub(crate) mod tests {
         let out = convert(&doc(&tbl)).body;
         assert!(out.contains("#טבלה(עמודות: 2"), "{out}");
         assert_eq!(out.matches("תא[").count(), 4, "{out}");
+    }
+
+    /// A merged cell spans more than one column. Counting `w:tc` elements
+    /// instead of their `w:gridSpan` made the next row's first cell slide into
+    /// the merged cell's row, moving every later cell one column left.
+    #[test]
+    fn a_merged_cell_keeps_its_columns_and_the_next_row_lines_up() {
+        let cell = |t: &str| format!("<w:tc><w:p><w:r><w:t>{t}</w:t></w:r></w:p></w:tc>");
+        let merged = |t: &str| {
+            format!(
+                "<w:tc><w:tcPr><w:gridSpan w:val=\"2\"/></w:tcPr>                 <w:p><w:r><w:t>{t}</w:t></w:r></w:p></w:tc>"
+            )
+        };
+        let tbl = format!(
+            "<w:tbl><w:tr>{}</w:tr><w:tr>{}{}</w:tr></w:tbl>",
+            merged("א"),
+            cell("ב"),
+            cell("ג")
+        );
+        let out = convert(&doc(&tbl)).body;
+        assert!(out.contains("עמודות: 2"), "{out}");
+        let rows: Vec<&str> = out.lines().filter(|l| l.contains("תא[")).collect();
+        assert_eq!(rows.len(), 2, "{out}");
+        assert!(
+            rows[0].contains("תא[א]") && rows[0].contains("תא[]"),
+            "{out}"
+        );
+        assert!(rows[0].find("תא[א]") < rows[0].find("תא[]"), "{out}");
+        assert!(!rows[0].contains("ב"), "{out}");
+        assert!(
+            rows[1].contains("תא[ב]") && rows[1].contains("תא[ג]"),
+            "{out}"
+        );
+        assert!(rows[1].find("תא[ב]") < rows[1].find("תא[ג]"), "{out}");
     }
 
     #[test]

@@ -821,30 +821,20 @@ export interface ScanChanged {
 
 export type ScanDocAnswer = ScanWhole | ScanChanged;
 
-/** Old items keyed below `head`, then the window's, then old items from `tail` on, moved. */
-function spliceList<T>(old: readonly T[], win: readonly T[], key: (t: T) => number, head: number, tail: number, at: (t: T, by: number) => T, shift: number, oldLen = Number.POSITIVE_INFINITY): T[] {
-  const out: T[] = [];
-  for (const x of old) if (key(x) < head) out.push(x);
-  for (const x of win) out.push(at(x, head));
-  // When the window reaches the end of the old text there is no suffix to
-  // keep: a zero-length range may sit exactly at `oldLen` (an unclosed string
-  // at the very end), and the window's copy has already replaced it.
-  if (tail < oldLen) for (const x of old) if (key(x) >= tail) out.push(at(x, shift));
-  return out;
-}
-
 // ------------------------------------------------------- the lazy splice
 //
-// Three of a scan's fact lists are big and are not read on the typing path:
-// the delimiter list, the close pairs and the head records. A carry across a
-// prose keystroke shifts them and changes nothing in them, so the shift is
-// kept as a descriptor and the list is built only if somebody asks for it
-// (#238). Without this the carry of a 634 KB sefer spent 17 of its 25 ms
-// rebuilding those three lists and the close map.
+// A scan's fact lists are big and are not all read on the typing path: the
+// delimiter list, the close pairs, the head records, the frames and the
+// ranges. An edit shifts them, drops the stretch it replaced and inserts the
+// window's own facts; keeping that as a descriptor instead of rebuilding the
+// arrays costs nothing per keystroke and builds a list only if somebody asks
+// for it (#238). Without this every windowed rescan of a 634 KB sefer spent
+// more time copying the untouched facts than lexing the window.
 
 interface LazyList<T> {
   readonly lazy: true;
   readonly prev: LazyList<T> | readonly T[];
+  readonly win: readonly T[] | null;
   readonly head: number;
   readonly tail: number;
   readonly shift: number;
@@ -855,8 +845,13 @@ interface LazyList<T> {
 
 type ListSource<T> = LazyList<T> | readonly T[];
 
+/** Layers a descriptor may have before it is flattened, so a long run of local
+ *  keystrokes is not O(edits) deep to read. */
+const MAX_LAZY_LAYERS = 64;
+
 function lazyList<T>(
   prev: ListSource<T>,
+  win: readonly T[] | null,
   head: number,
   tail: number,
   shift: number,
@@ -864,7 +859,11 @@ function lazyList<T>(
   key: (t: T) => number,
   move: (t: T, by: number) => T,
 ): LazyList<T> {
-  return { lazy: true, prev, head, tail, shift, oldLen, key, move };
+  let base = prev;
+  let depth = 0;
+  for (let s = base; !Array.isArray(s); s = (s as LazyList<T>).prev) depth++;
+  if (depth >= MAX_LAZY_LAYERS) base = listOf(base);
+  return { lazy: true, prev: base, win, head, tail, shift, oldLen, key, move };
 }
 
 function listOf<T>(src: ListSource<T>): T[] {
@@ -873,12 +872,23 @@ function listOf<T>(src: ListSource<T>): T[] {
   const old = listOf(d.prev);
   const out: T[] = [];
   for (const x of old) if (d.key(x) < d.head) out.push(x);
+  if (d.win) for (const x of d.win) out.push(d.move(x, d.head));
   if (d.tail < d.oldLen) for (const x of old) if (d.key(x) >= d.tail) out.push(d.move(x, d.shift));
   return out;
 }
 
-/** The lazy sources behind a spliced wire's delims, closes and heads. */
-const LAZY_WIRE = new WeakMap<ScanWire, { delims: ListSource<Delimiter>; closes: ListSource<[number, number]>; heads: ListSource<Head> }>();
+/** The lazy sources behind a spliced wire's fact lists. */
+interface LazyWire {
+  delims: ListSource<Delimiter>;
+  closes: ListSource<[number, number]>;
+  heads: ListSource<Head>;
+  comments: ListSource<Comment>;
+  strictComments: ListSource<Comment>;
+  raws: ListSource<Comment>;
+  strings: ListSource<Group>;
+  contentGroups: ListSource<Group>;
+}
+const LAZY_WIRE = new WeakMap<ScanWire, LazyWire>();
 
 function delimsSrc(w: ScanWire): ListSource<Delimiter> {
   return LAZY_WIRE.get(w)?.delims ?? w.delims;
@@ -889,14 +899,34 @@ function closesSrc(w: ScanWire): ListSource<[number, number]> {
 function headsSrc(w: ScanWire): ListSource<Head> {
   return LAZY_WIRE.get(w)?.heads ?? w.heads;
 }
-function wireDelims(w: ScanWire): Delimiter[] {
-  return listOf(delimsSrc(w));
+function commentsSrc(w: ScanWire): ListSource<Comment> {
+  return LAZY_WIRE.get(w)?.comments ?? w.comments;
 }
-function wireCloses(w: ScanWire): [number, number][] {
-  return listOf(closesSrc(w));
+function strictCommentsSrc(w: ScanWire): ListSource<Comment> {
+  return LAZY_WIRE.get(w)?.strictComments ?? w.strictComments;
 }
-function wireHeads(w: ScanWire): Head[] {
-  return listOf(headsSrc(w));
+function rawsSrc(w: ScanWire): ListSource<Comment> {
+  return LAZY_WIRE.get(w)?.raws ?? w.raws;
+}
+function stringsSrc(w: ScanWire): ListSource<Group> {
+  return LAZY_WIRE.get(w)?.strings ?? w.strings;
+}
+function contentGroupsSrc(w: ScanWire): ListSource<Group> {
+  return LAZY_WIRE.get(w)?.contentGroups ?? w.contentGroups;
+}
+/** Call `fn` on every item of `src` at its final offsets, building no list. */
+function listEach<T>(src: ListSource<T>, fn: (t: T) => void): void {
+  if (Array.isArray(src)) {
+    for (const x of src as T[]) fn(x);
+    return;
+  }
+  const d = src as LazyList<T>;
+  listEach(d.prev, (x) => {
+    const p = d.key(x);
+    if (p < d.head) fn(x);
+    else if (d.tail < d.oldLen && p >= d.tail) fn(d.move(x, d.shift));
+  });
+  if (d.win) for (const x of d.win) fn(d.move(x, d.head));
 }
 
 /** Whether any item of `src`, at its final offsets through the layers, passes `pred`. */
@@ -906,12 +936,15 @@ function listSome<T>(src: ListSource<T>, key: (t: T) => number, pred: (t: T) => 
     return false;
   }
   const d = src as LazyList<T>;
-  return listSome(d.prev, key, (x) => {
-    const p = key(x);
-    if (p < d.head) return pred(x);
-    if (d.tail < d.oldLen && p >= d.tail) return pred(d.move(x, d.shift));
-    return false;
-  });
+  return (
+    listSome(d.prev, key, (x) => {
+      const p = key(x);
+      if (p < d.head) return pred(x);
+      if (d.tail < d.oldLen && p >= d.tail) return pred(d.move(x, d.shift));
+      return false;
+    }) ||
+    (d.win ? d.win.some((x) => pred(d.move(x, d.head))) : false)
+  );
 }
 
 function spliceWire(old: ScanWire, win: ScanWire, head: number, tail: number, shift: number, textLength: number): ScanWire {
@@ -926,28 +959,47 @@ function spliceWire(old: ScanWire, win: ScanWire, head: number, tail: number, sh
       if (f.open >= tail) frames.push({ ...f, open: f.open + shift, close: f.close + shift });
     }
   }
-  const oldCloses = wireCloses(old);
-  const closes: [number, number][] = [];
-  for (const [a, b] of oldCloses) if (a < head) closes.push([a, b]);
-  for (const [a, b] of win.closes) closes.push([a + head, b + head]);
-  if (tail < oldLen) for (const [a, b] of oldCloses) if (a >= tail) closes.push([a + shift, b + shift]);
-  const delims = spliceList(wireDelims(old), win.delims, (d) => d.pos, head, tail, (d, by) => ({ ...d, pos: d.pos + by }), shift);
-  const heads = spliceList(wireHeads(old), win.heads, (h) => h.from, head, tail, (h, by) => ({ ...h, from: h.from + by, nameFrom: h.nameFrom + by, nameTo: h.nameTo + by }), shift);
-  const range = <T extends { from: number; to: number }>(a: readonly T[], b: readonly T[]): T[] =>
-    spliceList(a, b, (r) => r.from, head, tail, (r, by) => ({ ...r, from: r.from + by, to: r.to + by }), shift, oldLen);
-  return {
+  const delims = lazyList(delimsSrc(old), win.delims, head, tail, shift, oldLen, (d) => d.pos, (d, by) => ({ ...d, pos: d.pos + by }));
+  const closes = lazyList(closesSrc(old), win.closes, head, tail, shift, oldLen, (p) => p[0], (p, by) => [p[0] + by, p[1] + by] as [number, number]);
+  const heads = lazyList(headsSrc(old), win.heads, head, tail, shift, oldLen, (h) => h.from, (h, by) => ({ ...h, from: h.from + by, nameFrom: h.nameFrom + by, nameTo: h.nameTo + by }));
+  const range = <T extends { from: number; to: number }>(src: ListSource<T>, b: readonly T[]): ListSource<T> =>
+    lazyList(src, b, head, tail, shift, oldLen, (r) => r.from, (r, by) => ({ ...r, from: r.from + by, to: r.to + by }));
+  const comments = range(commentsSrc(old), win.comments);
+  const strictComments = range(strictCommentsSrc(old), win.strictComments);
+  const raws = range(rawsSrc(old), win.raws);
+  const strings = range(stringsSrc(old), win.strings);
+  const contentGroups = range(contentGroupsSrc(old), win.contentGroups);
+  const wire: ScanWire = {
     version: 1,
     text_length: textLength,
-    delims,
-    comments: range(old.comments, win.comments),
-    strictComments: range(old.strictComments, win.strictComments),
-    raws: range(old.raws, win.raws),
-    strings: range(old.strings, win.strings),
-    contentGroups: range(old.contentGroups, win.contentGroups),
-    closes,
-    heads,
+    get delims(): Delimiter[] {
+      return listOf(delims);
+    },
+    get comments(): Comment[] {
+      return listOf(comments);
+    },
+    get strictComments(): Comment[] {
+      return listOf(strictComments);
+    },
+    get raws(): Comment[] {
+      return listOf(raws);
+    },
+    get strings(): Group[] {
+      return listOf(strings);
+    },
+    get contentGroups(): Group[] {
+      return listOf(contentGroups);
+    },
+    get closes(): [number, number][] {
+      return listOf(closes);
+    },
+    get heads(): Head[] {
+      return listOf(heads);
+    },
     frames,
   };
+  LAZY_WIRE.set(wire, { delims, closes, heads, comments, strictComments, raws, strings, contentGroups });
+  return wire;
 }
 
 /**
@@ -1001,65 +1053,21 @@ function spliceScan(old: Scan, answer: ScanChanged, newText: string): Scan | nul
   if (!win || win.version !== 1 || win.text_length !== tail - head + shift) return null;
   if (!(head >= 0 && head <= tail && tail <= oldWire.text_length)) return null;
   if (oldWire.text_length + shift !== newText.length) return null;
-  const oldLen = oldWire.text_length;
-  // An edit whose window facts are empty (every plain prose carry) changes no
-  // delimiter, close pair or head; it only moves them. Keep those three lists
-  // as shift descriptors and build them only if somebody reads them (#238).
-  const winEmpty =
-    win.delims.length === 0 && win.closes.length === 0 && win.heads.length === 0 &&
-    win.frames.length === 0 && win.comments.length === 0 && win.strictComments.length === 0 &&
-    win.raws.length === 0 && win.strings.length === 0 && win.contentGroups.length === 0;
-  let newWire: ScanWire;
-  let closes: Map<number, number>;
-  let lazyDelims: ListSource<Delimiter> | null = null;
-  let lazyCloses: ListSource<[number, number]> | null = null;
-  if (winEmpty) {
-    const frames: Frame[] = [];
-    for (const f of oldWire.frames) {
-      if (f.open < head) frames.push(f.close === oldLen && oldLen !== newText.length ? { ...f, close: newText.length } : f);
-    }
-    if (tail < oldLen) for (const f of oldWire.frames) if (f.open >= tail) frames.push({ ...f, open: f.open + shift, close: f.close + shift });
-    const range = <T extends { from: number; to: number }>(a: readonly T[]): T[] =>
-      spliceList(a, [], (r) => r.from, head, tail, (r, by) => ({ ...r, from: r.from + by, to: r.to + by }), shift, oldLen);
-    lazyDelims = lazyList(delimsSrc(oldWire), head, tail, shift, oldLen, (d) => d.pos, (d, by) => ({ ...d, pos: d.pos + by }));
-    lazyCloses = lazyList(closesSrc(oldWire), head, tail, shift, oldLen, (p) => p[0], (p, by) => [p[0] + by, p[1] + by] as [number, number]);
-    const lazyHeads = lazyList(headsSrc(oldWire), head, tail, shift, oldLen, (h) => h.from, (h, by) => ({ ...h, from: h.from + by, nameFrom: h.nameFrom + by, nameTo: h.nameTo + by }));
-    let delimsCache: Delimiter[] | null = null;
-    let closesCache: [number, number][] | null = null;
-    let headsCache: Head[] | null = null;
-    const wire: ScanWire = {
-      version: 1,
-      text_length: newText.length,
-      get delims(): Delimiter[] {
-        return (delimsCache ??= listOf(lazyDelims!));
-      },
-      comments: range(oldWire.comments),
-      strictComments: range(oldWire.strictComments),
-      raws: range(oldWire.raws),
-      strings: range(oldWire.strings),
-      contentGroups: range(oldWire.contentGroups),
-      get closes(): [number, number][] {
-        return (closesCache ??= listOf(lazyCloses!));
-      },
-      get heads(): Head[] {
-        return (headsCache ??= listOf(lazyHeads));
-      },
-      frames,
-    };
-    LAZY_WIRE.set(wire, { delims: lazyDelims, closes: lazyCloses, heads: lazyHeads });
-    newWire = wire;
-    closes = new Map();
-  } else {
-    newWire = spliceWire(oldWire, win, head, tail, shift, newText.length);
-    closes = new Map<number, number>();
-    for (const [o, c] of wireCloses(newWire)) closes.set(o, c);
-  }
+  // Every fact list except the frames is kept as a lazy splice descriptor: an
+  // edit shifts the untouched facts, drops the stretch it replaced and puts
+  // the window's facts in its place, and the arrays are built only if somebody
+  // reads them (#238).
+  const newWire = spliceWire(oldWire, win, head, tail, shift, newText.length);
+  // The window's own close pairs are all a window node can close against: the
+  // window was widened until no fact of the old scan crossed its edges.
+  const winCloses = new Map<number, number>();
+  for (const [o, c] of win.closes) winCloses.set(o + head, c + head);
 
   // Nodes: none crosses a window boundary the engine called safe, so the three
   // runs are three forests and the window's heads are the only new nodes.
   const nodes: Node[] = old.nodes.slice(0, lowerBound(old.nodes, head, (n) => n.from));
   const roots: Node[] = old.roots.slice(0, lowerBound(old.roots, head, (n) => n.from));
-  const mid = win.heads.map((h) => buildNode(newText, h.from + head, h.nameFrom + head, h.nameTo + head, h.hash, h.ctx, closes));
+  const mid = win.heads.map((h) => buildNode(newText, h.from + head, h.nameFrom + head, h.nameTo + head, h.hash, h.ctx, winCloses));
   contain(mid, roots);
   tableParts(newText, mid);
   for (const n of mid) nodes.push(n);
@@ -1079,41 +1087,40 @@ function spliceScan(old: Scan, answer: ScanChanged, newText: string): Scan | nul
   const fresh: Scan = {
     nodes,
     roots,
-    comments: newWire.strictComments,
-    recoveryComments: newWire.comments,
+    comments: [],
+    recoveryComments: [],
     delims: [],
-    raws: newWire.raws,
-    strings: newWire.strings,
-    contentGroups: newWire.contentGroups,
+    raws: [],
+    strings: [],
+    contentGroups: [],
     byStart: new Map(),
-    closes,
+    closes: new Map(),
     frames: newWire.frames,
     text: newText,
   };
-  if (lazyDelims && lazyCloses) {
-    const dSrc = lazyDelims;
-    const cSrc = lazyCloses;
-    Object.defineProperty(fresh, "delims", {
+  const lazyField = <T>(key: string, build: () => T): void => {
+    Object.defineProperty(fresh, key, {
       configurable: true,
       enumerable: true,
       get(this: Scan) {
-        const built = listOf(dSrc);
-        Object.defineProperty(this, "delims", { configurable: true, enumerable: true, writable: true, value: built });
+        const built = build();
+        Object.defineProperty(this, key, { configurable: true, enumerable: true, writable: true, value: built });
         return built;
       },
     });
-    Object.defineProperty(fresh, "closes", {
-      configurable: true,
-      enumerable: true,
-      get(this: Scan) {
-        const built = new Map<number, number>();
-        for (const [o, c] of listOf(cSrc)) built.set(o, c);
-        Object.defineProperty(this, "closes", { configurable: true, enumerable: true, writable: true, value: built });
-        return built;
-      },
-    });
-  }
-  if (!lazyDelims) fresh.delims = newWire.delims;
+  };
+  const w = newWire;
+  lazyField("delims", () => listOf(delimsSrc(w)));
+  lazyField("comments", () => listOf(strictCommentsSrc(w)));
+  lazyField("recoveryComments", () => listOf(commentsSrc(w)));
+  lazyField("raws", () => listOf(rawsSrc(w)));
+  lazyField("strings", () => listOf(stringsSrc(w)));
+  lazyField("contentGroups", () => listOf(contentGroupsSrc(w)));
+  lazyField("closes", () => {
+    const built = new Map<number, number>();
+    for (const [o, c] of listOf(closesSrc(w))) built.set(o, c);
+    return built;
+  });
   demandByStart(fresh);
   WIRE_OF.set(fresh, newWire);
   let mark = MARK_OF.get(old);
@@ -1136,11 +1143,20 @@ const MARKUP_CHAR = /[#`\\/"'()[\]{}:*_@<>=~$|]/;
 /** Whether a fact of `wire`, or a call, touches the stretch an edit changes. */
 function editTouchesMarkup(wire: ScanWire, nodes: readonly Node[], a: number, b: number): boolean {
   const touches = (s: number, e: number): boolean => (a === b ? s < a && e > a : s < b && e > a);
-  for (const r of wire.comments) if (touches(r.from, r.to)) return true;
-  for (const r of wire.strictComments) if (touches(r.from, r.to)) return true;
-  for (const r of wire.raws) if (touches(r.from, r.to)) return true;
-  for (const r of wire.strings) if (touches(r.from, r.to)) return true;
-  for (const r of wire.contentGroups) if (touches(r.from, r.to)) return true;
+  let hit = false;
+  const seeRange = (r: { from: number; to: number }): void => {
+    if (touches(r.from, r.to)) hit = true;
+  };
+  listEach(commentsSrc(wire), seeRange);
+  if (hit) return true;
+  listEach(strictCommentsSrc(wire), seeRange);
+  if (hit) return true;
+  listEach(rawsSrc(wire), seeRange);
+  if (hit) return true;
+  listEach(stringsSrc(wire), seeRange);
+  if (hit) return true;
+  listEach(contentGroupsSrc(wire), seeRange);
+  if (hit) return true;
   for (const f of wire.frames) if (touches(f.open, f.close)) return true;
   if (listSome(closesSrc(wire), (p) => p[0], ([o, c]) => touches(o, c))) return true;
   if (listSome(headsSrc(wire), (h) => h.from, (h) => touches(h.from, h.nameTo))) return true;
@@ -2494,7 +2510,12 @@ function rescan(text: string): Scan | null {
   // The edit: what is left between the longest common prefix and suffix.
   const room = Math.min(old.length, text.length);
   const delta = text.length - old.length;
+  // The prefix in native chunk comparisons first: a keystroke in the middle of
+  // a 634 KB sefer used to walk one charCodeAt per character of the untouched
+  // half before it found the edit.
+  const CHUNK = 4096;
   let p = 0;
+  while (p + CHUNK <= room && old.slice(p, p + CHUNK) === text.slice(p, p + CHUNK)) p += CHUNK;
   while (p < room && old.charCodeAt(p) === text.charCodeAt(p)) p++;
   // The suffix by native comparison of ever longer tails first: a keystroke
   // near the top would otherwise walk the whole rest of the document in a
@@ -2521,18 +2542,30 @@ function rescan(text: string): Scan | null {
     const at = old.indexOf("\n", Math.max(0, exclusiveEnd - 1));
     return at < 0 ? old.length : at + 1;
   };
-  // Frames and close pairs end at their closer character (inclusive), so their
-  // exclusive end is one past it; nodes include the trailing bracket the same way.
-  const spansFacts: [number, number][] = [];
-  for (const f of oldWire.frames) spansFacts.push([f.open, f.close + 1]);
-  for (const [a, b] of oldWire.closes) spansFacts.push([a, b + 1]);
-  for (const r of oldWire.comments) spansFacts.push([r.from, r.to]);
-  for (const r of oldWire.strictComments) spansFacts.push([r.from, r.to]);
-  for (const r of oldWire.raws) spansFacts.push([r.from, r.to]);
-  for (const r of oldWire.strings) spansFacts.push([r.from, r.to]);
-  for (const r of oldWire.contentGroups) spansFacts.push([r.from, r.to]);
-  for (const h of oldWire.heads) spansFacts.push([h.from, h.nameTo]);
-  for (const n of was.nodes) spansFacts.push([n.from, n.to]);
+  // The widest fact crossing the head and the tail. Read the lists directly,
+  // without first flattening every fact of the document into one array: the
+  // old version allocated a pair per node and per delimiter on every keystroke
+  // and spent most of the rescan in that allocation and its garbage (#238).
+  // The widest fact crossing the head and the tail, in one pass over the old
+  // facts (frames and close pairs end at their closer, inclusive).
+  const crossings = (h: number, t: number): { earliest: number; latest: number } => {
+    let earliest = -1;
+    let latest = -1;
+    const see = (a: number, end: number): void => {
+      if (a < h && end > h && (earliest < 0 || a < earliest)) earliest = a;
+      if (a < t && end > t && end > latest) latest = end;
+    };
+    for (const f of oldWire.frames) see(f.open, f.close + 1);
+    listEach(closesSrc(oldWire), ([a, b]) => see(a, b + 1));
+    listEach(commentsSrc(oldWire), (r) => see(r.from, r.to));
+    listEach(strictCommentsSrc(oldWire), (r) => see(r.from, r.to));
+    listEach(rawsSrc(oldWire), (r) => see(r.from, r.to));
+    listEach(stringsSrc(oldWire), (r) => see(r.from, r.to));
+    listEach(contentGroupsSrc(oldWire), (r) => see(r.from, r.to));
+    listEach(headsSrc(oldWire), (hd) => see(hd.from, hd.nameTo));
+    for (const n of was.nodes) see(n.from, n.to);
+    return { earliest, latest };
+  };
 
   let head = lineStartAt(p);
   // The line the edit ends on: the next newline at or after the edit's end
@@ -2540,24 +2573,23 @@ function rescan(text: string): Scan | null {
   const tailNewline = old.indexOf("\n", oldEnd);
   let tail = tailNewline < 0 ? old.length : tailNewline + 1;
   for (let guard = 0; guard < 4096; guard++) {
-    let earliest = -1;
-    for (const [a, end] of spansFacts) {
-      if (a < head && end > head && (earliest < 0 || a < earliest)) earliest = a;
+    const { earliest, latest } = crossings(head, tail);
+    let changed = false;
+    if (earliest >= 0) {
+      const next = lineStartAt(earliest);
+      if (next < head) {
+        head = next;
+        changed = true;
+      }
     }
-    if (earliest < 0) break;
-    const next = lineStartAt(earliest);
-    if (next >= head) break;
-    head = next;
-  }
-  for (let guard = 0; guard < 4096; guard++) {
-    let latest = -1;
-    for (const [a, end] of spansFacts) {
-      if (a < tail && end > tail && end > latest) latest = end;
+    if (latest >= 0) {
+      const next = lineEndAfter(latest);
+      if (next > tail) {
+        tail = next;
+        changed = true;
+      }
     }
-    if (latest < 0) break;
-    const next = lineEndAfter(latest);
-    if (next <= tail) break;
-    tail = next;
+    if (!changed) break;
   }
   if (head === 0 && tail === old.length) return null;
 

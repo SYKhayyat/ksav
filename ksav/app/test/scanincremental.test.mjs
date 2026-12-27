@@ -259,6 +259,29 @@ export async function run() {
     );
   }
 
+  // ---- the local window rescan ----------------------------------------------
+  // Without an engine answer installed, a keystroke in a large document is
+  // rescanned from the previous scan's window, not from nothing: no whole-
+  // document lex, and one window lex. These are call counts, not wall clock.
+  {
+    spans.clearScanCache();
+    const doc = sefer(120);
+    ok("the local fixture is large enough to rescan incrementally", doc.length >= 32_768, doc.length);
+    spans.scanFromScratch(doc);
+    spans.scan(doc);
+    const mid = doc.indexOf("דברי הפוסקים", doc.length >> 1) + 3;
+    const edited = doc.slice(0, mid) + "א" + doc.slice(mid);
+    spans.resetScanInstrumentation();
+    const got = spans.scan(edited);
+    check("a prose keystroke takes no whole-document scan", spans.scanMissCount(), 0);
+    check("and lexes only the window", spans.lexPassCount(), 1);
+    check(
+      "the windowed scan is the fresh scan",
+      firstDifference(plain(got), plain(spans.scanFromScratch(edited))),
+      null,
+    );
+  }
+
   // ---- the mirror ---------------------------------------------------------
   {
     const engine = fakeEngine();

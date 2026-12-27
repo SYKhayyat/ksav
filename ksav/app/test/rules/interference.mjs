@@ -182,17 +182,38 @@ const LONG = Array.from({ length: 24 }, (_, i) => `פסקה ${i + 1}: ${"מיל�
   const before = await textOf(page);
   const layoutsBefore = await page.evaluate(() => window.__ksavCounters?.().compiles ?? -1);
 
-  await page.keyboard.type("שורה שנוספה ואחר כך בוטלה");
+  // `showPreview` clicks buttons, and a button keeps the focus: the next keystroke
+  // went nowhere, the document never held the typing, and the undo took back the
+  // fence's *setup* instead of the typing (measured locally: `before` → the stored
+  // copy the previous scenario had saved). Put the caret back in the editor, the
+  // way scenario 3 does before it types.
+  await page.evaluate(() =>
+    (document.querySelector(".cm-editor.cm-focused .cm-content") ?? document.querySelector("[data-pane] .cm-content")).cmView.rootView.view.focus(),
+  );
+  const TYPED = "שורה שנוספה ואחר כך בוטלה";
+  await page.keyboard.type(TYPED);
+  // Wait for the typing to land before the undo, so what the undo is measured
+  // against is the typing and not a keystroke still on its way.
+  await until(() => textOf(page), (t) => String(t).includes(TYPED));
   await page.waitForTimeout(120);
   await page.keyboard.press("Control+z");
   const after = await until(() => textOf(page), (t) => t === before);
   record("undo during a compile · the source goes back exactly", after === before, `${JSON.stringify(before.slice(-16))} → ${JSON.stringify(String(after).slice(-16))}`);
 
-  const layoutsAfter = await settled(() => page.evaluate(() => window.__ksavCounters?.().compiles ?? -1));
+  // Poll for the claim, not for two equal readings. The layout is scheduled on a
+  // 250 ms debounce, so two readings taken 150 ms apart can agree on the old
+  // count simply because the timer has not fired yet (measured on run 52081436080:
+  // "3 layouts before the typing, 3 after the undo settled"). What the writer's
+  // expectation is, is that a layout is asked for after the undo; `until` waits
+  // for it and reports whatever was last seen when it never comes.
+  const layoutsAfter = await until(
+    () => page.evaluate(() => window.__ksavCounters?.().compiles ?? -1),
+    (n) => Number(n) > layoutsBefore,
+  );
   record(
     "undo during a compile · a layout is produced for the text left on screen",
     layoutsBefore >= 0 && Number(layoutsAfter) > layoutsBefore,
-    `${layoutsBefore} layouts before the typing, ${layoutsAfter} after the undo settled`,
+    `${layoutsBefore} layouts before the typing, ${layoutsAfter} after the undo`,
   );
 }
 

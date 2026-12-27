@@ -51,15 +51,7 @@ export const EXPECTED = [
   // ---- doors.mjs (#430, #431) ----
   // ---- linegaps.mjs (#424) ----
   // ---- marksprint.mjs (#425 is fixed: the PDF's ToUnicode maps a split cluster once) ----
-  // ---- interference.mjs (#452, #453: both need verification) ----
-  {
-    id: "interference · undo during a compile · the source goes back exactly",
-    issue: 453,
-    why:
-      "one Ctrl+Z after typing removes the typing *and* the whole-document replacement the fence made " +
-      "first, landing on the stored copy — measured three runs, and the setup is not yet the writer's " +
-      "own route (#453 says what would settle it)",
-  },
+  // ---- interference.mjs (#452: needs verification; #453 is fixed and its line is gone) ----
   {
     id: "interference · a second window · the edit lands in the first window",
     issue: 452,

@@ -21,7 +21,6 @@ pub fn env_lock() -> std::sync::MutexGuard<'static, ()> {
 mod build_deadline;
 mod from_girsa;
 mod http_boundary;
-mod oversized_body;
 mod pagesvg_knob;
 mod pairing;
 mod texinstall;

@@ -1396,8 +1396,18 @@ impl<'a> Walk<'a> {
                 // The plain-text dialect numbers nothing, and an Org note at the
                 // start of a line may be written inline (`[fn::…]`) with no
                 // number at all, so those two keep the old path.
-                let reserving = self.dialect != Dialect::Plain
-                    && !(self.dialect == Dialect::Org && at_line_start);
+                // An Org note at the start of a line is written inline
+                // (`[fn::…]`) only when its body is one line. A note whose
+                // source spans several lines is a definition and must reserve
+                // its number before its body is walked, so a nested note is
+                // numbered after it (#528).
+                let org_inline = self.dialect == Dialect::Org
+                    && at_line_start
+                    && !node
+                        .bodies
+                        .iter()
+                        .any(|&(a, b)| self.text[a..b].contains('\n'));
+                let reserving = self.dialect != Dialect::Plain && !org_inline;
                 let reserved = if reserving {
                     Some(self.collect(String::new()))
                 } else {
@@ -3953,6 +3963,24 @@ mod tests {
         assert!(!out.contains("[fn::"), "{out}");
         assert_eq!(out.matches("שורה ראשונה").count(), 1, "{out}");
         assert!(out.contains("[fn:1] שורה ראשונה"), "{out}");
+    }
+
+    /// A multi-line Org note at the start of a line is still a definition, so
+    /// it takes its number before its body is walked: a note nested inside it
+    /// is numbered after it (#528).
+    #[test]
+    fn a_multiline_org_note_at_line_start_numbers_its_nested_note_after_itself() {
+        let out = convert(
+            "ksav",
+            "org",
+            "#הערה[שורה ראשונה\n\nשורה שנייה #הערה[פנימית]]\n",
+        )["text"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(out.contains("[fn:1] שורה ראשונה"), "{out}");
+        assert!(out.contains("[fn:2] פנימית"), "{out}");
+        assert!(!out.contains("[fn:1] פנימית"), "{out}");
     }
 
     /// A numbered list's first number is part of the list. Org writes it as

@@ -31,7 +31,13 @@ fn fastest(runs: usize, mut f: impl FnMut()) -> Duration {
     best
 }
 
-fn assert_linear(label: &str, small: usize, large: usize, small_time: Duration, large_time: Duration) {
+fn assert_linear(
+    label: &str,
+    small: usize,
+    large: usize,
+    small_time: Duration,
+    large_time: Duration,
+) {
     let ratio = large_time.as_secs_f64() / small_time.as_secs_f64().max(1e-9);
     println!(
         "{label}: {small} rows took {small_time:?}, {large} rows took {large_time:?} — {ratio:.1}x for four times the input"
@@ -67,11 +73,13 @@ fn listedit_at_scales_with_the_list_not_its_square() {
     let large_time = fastest(3, || {
         let answer = call("listedit", json!({ "text": large, "op": "at", "pos": 10 }));
         assert_eq!(answer["ok"], true, "{answer}");
-        assert_eq!(answer["list"]["items"].as_array().map(Vec::len), Some(1_600));
+        assert_eq!(
+            answer["list"]["items"].as_array().map(Vec::len),
+            Some(1_600)
+        );
     });
     assert_linear("listedit at", 400, 1_600, small_time, large_time);
 }
-
 
 fn wide_table(cells: usize) -> String {
     let mut s = String::from("#טבלה(עמודות: 4");
@@ -96,7 +104,9 @@ fn tableedit_at_scales_with_the_table_not_its_square() {
         );
         assert_eq!(answer["ok"], true, "{answer}");
         assert!(
-            answer["table"]["cells"].as_array().is_some_and(|c| !c.is_empty()),
+            answer["table"]["cells"]
+                .as_array()
+                .is_some_and(|c| !c.is_empty()),
             "no table at the caret: {answer}"
         );
     });
@@ -107,7 +117,9 @@ fn tableedit_at_scales_with_the_table_not_its_square() {
         );
         assert_eq!(answer["ok"], true, "{answer}");
         assert!(
-            answer["table"]["cells"].as_array().is_some_and(|c| !c.is_empty()),
+            answer["table"]["cells"]
+                .as_array()
+                .is_some_and(|c| !c.is_empty()),
             "no table at the caret: {answer}"
         );
     });
@@ -174,8 +186,10 @@ fn deferred_notes(notes: usize) -> String {
         text.push_str(&format!("טקסט {i} #הערה_בשם(\"{i}\") "));
     }
     for i in 0..notes {
-        text.push_str(&format!("
-#גוף_הערה(\"{i}\")[הערה {i} ועוד]"));
+        text.push_str(&format!(
+            "
+#גוף_הערה(\"{i}\")[הערה {i} ועוד]"
+        ));
     }
     text
 }
@@ -200,4 +214,36 @@ fn deferred_export_scales_with_the_notes_not_their_square() {
         assert_eq!(answer["ok"], true, "{answer}");
     });
     assert_linear("deferred export", 2_000, 8_000, small_time, large_time);
+}
+
+fn heading_sefer(headings: usize) -> String {
+    let mut s = String::new();
+    for i in 0..headings {
+        s.push_str(&format!(
+            "#סימן(\"א\", [פרק {i}])
+
+טקסט של הפרק.
+
+"
+        ));
+    }
+    s
+}
+
+#[test]
+fn linked_base_order_scales_with_the_headings_not_their_square() {
+    let _quiet = crate::timing_lock();
+    let small = heading_sefer(500);
+    let large = heading_sefer(2_000);
+    let small_time = fastest(3, || {
+        let answer = call("linked", json!({ "op": "base-order", "base": small }));
+        assert_eq!(answer["ok"], true, "{answer}");
+        assert_eq!(answer["references"].as_array().map(Vec::len), Some(500));
+    });
+    let large_time = fastest(3, || {
+        let answer = call("linked", json!({ "op": "base-order", "base": large }));
+        assert_eq!(answer["ok"], true, "{answer}");
+        assert_eq!(answer["references"].as_array().map(Vec::len), Some(2_000));
+    });
+    assert_linear("linked base-order", 500, 2_000, small_time, large_time);
 }

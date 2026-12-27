@@ -8,8 +8,16 @@
 
 import { check, ok } from "./harness.mjs";
 import { EditorState } from "@codemirror/state";
-import { SearchQuery } from "@codemirror/search";
-import { boxRanges, boxReplacePlan, matchesInRanges, nextBoxMatch } from "../.tmp-test/boxsearch.mjs";
+import { SearchQuery, getSearchQuery, search } from "@codemirror/search";
+import {
+  applySearchDefaults,
+  boxRanges,
+  boxReplacePlan,
+  matchesInRanges,
+  nextBoxMatch,
+  withSearchDefaults,
+} from "../.tmp-test/boxsearch.mjs";
+import { settings } from "../.tmp-test/settings.mjs";
 
 export async function run() {
   const doc = "פתיחה בטקסט עם מילה ייחודית.\nועוד #הערה[מילה ייחודית] סוף.";
@@ -101,6 +109,32 @@ export async function run() {
     // the same letter written as a base and its point.
     const ns = EditorState.create({ doc: "caf\u0065\u0301 bar" });
     check("a precomposed accent still matches the decomposed spelling", matchesInRanges(ns, new SearchQuery({ search: "caf\u00e9" }), null).length, 1);
+
+    // The global case setting reaches the editor's search panel too, not only
+    // the find drawer: a writer who asked to tell capitals from small letters
+    // must not get a case-insensitive Ctrl+F.
+    {
+      const q = new SearchQuery({ search: "Foo", replace: "bar" });
+      const strict = withSearchDefaults(q, true);
+      check("the global case setting makes a search case-sensitive", strict.caseSensitive, true);
+      check("…keeping the query and its replacement", [strict.search, strict.replace], ["Foo", "bar"]);
+      check("a query already asking for case is left alone", withSearchDefaults(strict, true), strict);
+      const was = settings.searchCaseSensitive;
+      const st = EditorState.create({ doc: "Foo foo", extensions: [search()] });
+      const fake = {
+        state: st,
+        dispatch(spec) {
+          this.state = this.state.update(spec).state;
+        },
+      };
+      settings.searchCaseSensitive = true;
+      try {
+        applySearchDefaults(fake);
+        check("opening the panel applies the setting to its query", getSearchQuery(fake.state).caseSensitive, true);
+      } finally {
+        settings.searchCaseSensitive = was;
+      }
+    }
 
     // A regular expression is still the writer's own: nothing is folded.
     const rs = EditorState.create({ doc: "שָׁלוֹם" });

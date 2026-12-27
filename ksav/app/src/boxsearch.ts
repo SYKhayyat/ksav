@@ -34,6 +34,7 @@ import { foldText, occurrences } from "./find";
 import { tf } from "./i18n";
 import { narrowedTo, type Span } from "./narrowing";
 import { holdStatus } from "./runtime";
+import { settings } from "./settings";
 
 /** One visible stretch of a narrowed pane. */
 export interface BoxRange {
@@ -284,6 +285,33 @@ export function boxReplacePlan(
     insert: replacementFor(query, m),
   }));
   return { changes, inside: inside.length, outside: Math.max(0, total - inside.length) };
+}
+
+/**
+ * The writer's global case setting, applied to a search opened from the editor.
+ *
+ * The find drawer read `searchCaseSensitive` and the editor's search panel did
+ * not, so a writer who turned the setting on still searched `foo` and found
+ * `Foo` from Ctrl+F. A setting that only one of the two doors observes is a
+ * choice silently lost at the other door.
+ */
+export function withSearchDefaults(query: SearchQuery, caseSensitive: boolean): SearchQuery {
+  if (!caseSensitive || query.caseSensitive) return query;
+  return new SearchQuery({
+    search: query.search,
+    caseSensitive: true,
+    replace: query.replace,
+    regexp: query.regexp,
+    literal: query.literal,
+    wholeWord: query.wholeWord,
+  });
+}
+
+/** Apply the global search preferences to the editor's current query. */
+export function applySearchDefaults(view: EditorView): void {
+  const now = getSearchQuery(view.state);
+  const wanted = withSearchDefaults(now, !!settings.searchCaseSensitive);
+  if (!wanted.eq(now)) view.dispatch({ effects: setSearchQuery.of(wanted) });
 }
 
 /** What a match is replaced with, for a plain or a regular-expression query. */

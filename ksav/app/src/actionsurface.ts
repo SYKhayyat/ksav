@@ -64,6 +64,7 @@ import { openMinimap, closeMinimap, minimapIsOpen } from "./minimapstrip";
 import { openPalette } from "./palette";
 import { openPanel, isPanelOpen } from "./panels";
 import { openSearchPanel } from "@codemirror/search";
+import { applySearchDefaults } from "./boxsearch";
 import { openSpellMenu } from "./spellcheck";
 import { openSwitcher, goToLastDoc, closeOpenDoc, newDoc, renameDoc, duplicateDoc } from "./docswitch";
 import { renderAllNotes } from "./apparatus-lint";
@@ -581,13 +582,17 @@ export function styleActions(): { id: string; run: (v: EditorView) => boolean }[
 }
 
 export function startFind(view: EditorView): boolean {
-  if ((settings.searchScope ?? "source") === "source") return openSearchPanel(view);
+  if ((settings.searchScope ?? "source") === "source") {
+    applySearchDefaults(view);
+    return openSearchPanel(view);
+  }
   openPanel("find-drawer");
   return true;
 }
 
 /** Find, with the replace field focused: the search panel is both. */
 function startReplace(view: EditorView): boolean {
+  applySearchDefaults(view);
   if (!openSearchPanel(view)) return false;
   view.dom.querySelector<HTMLInputElement>(".cm-search input[name=replace]")?.focus();
   return true;

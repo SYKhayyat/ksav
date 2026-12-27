@@ -1,11 +1,13 @@
-//! Every `tests/*.rs` file is listed in exactly one of the two test binaries.
+//! Every `tests/*.rs` file is listed in exactly one test binary.
 //!
 //! `autotests = false` in `Cargo.toml` (see "merge engine integration tests
 //! into shared binaries") means Cargo no longer discovers test files by itself:
-//! `tests/main.rs` and `tests/isolated.rs` each name their modules by hand. A
-//! new file added to `tests/` and left out of both lists compiles, sits there,
-//! and never runs — a silent gap rather than a failure. This test turns that
-//! silence into a red run, and also catches a listed module whose file is gone.
+//! `tests/main.rs` and `tests/isolated.rs` each name their modules by hand, and
+//! a file that needs a process of its own gets its own `[[test]]` target in
+//! `Cargo.toml` instead. A new file added to `tests/` and left out of all of
+//! them compiles, sits there, and never runs — a silent gap rather than a
+//! failure. This test turns that silence into a red run, and also catches a
+//! listed module or target whose file is gone.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -40,6 +42,52 @@ fn listed(source: &str, dir: &Path) -> BTreeSet<String> {
     out
 }
 
+/// The `tests/*.rs` files that `Cargo.toml` gives a `[[test]]` target of their
+/// own, as file names.
+fn own_targets(manifest: &str) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    let mut in_test_target = false;
+    // A `[[test]]` with a `name` and no `path` means `tests/<name>.rs`.
+    let mut named: Option<String> = None;
+    let quoted = |line: &str| -> Option<String> {
+        let start = line.find('"')?;
+        let rest = &line[start + 1..];
+        let end = rest.find('"')?;
+        Some(rest[..end].to_string())
+    };
+    for line in manifest.lines() {
+        let line = line.trim();
+        if line.starts_with('[') {
+            if in_test_target {
+                if let Some(name) = named.take() {
+                    out.insert(format!("{name}.rs"));
+                }
+            }
+            in_test_target = line == "[[test]]";
+            continue;
+        }
+        if !in_test_target {
+            continue;
+        }
+        if line.starts_with("path") {
+            if let Some(path) = quoted(line) {
+                if let Some(name) = Path::new(&path).file_name() {
+                    out.insert(name.to_string_lossy().into_owned());
+                    named = None;
+                }
+            }
+        } else if line.starts_with("name") {
+            named = quoted(line);
+        }
+    }
+    if in_test_target {
+        if let Some(name) = named {
+            out.insert(format!("{name}.rs"));
+        }
+    }
+    out
+}
+
 #[test]
 fn every_test_file_is_listed_in_one_binary() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
@@ -69,7 +117,27 @@ fn every_test_file_is_listed_in_one_binary() {
         }
     }
 
-    // The roots themselves are binaries, not modules.
+    // The roots themselves are binaries, not modules. A file with a `[[test]]`
+    // target of its own is a binary too, and counts as listed.
+    let manifest =
+        std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml"))
+            .expect("engine manifest");
+    let own = own_targets(&manifest);
+    assert!(
+        !own.is_empty(),
+        "Cargo.toml names no [[test]] targets — did the parser stop matching?"
+    );
+    for name in &own {
+        if roots.contains(&name.as_str()) {
+            continue;
+        }
+        if let Some(other) = listed_in.insert(name.clone(), "Cargo.toml") {
+            panic!(
+                "{name} is listed in both {other} and Cargo.toml; keep each test file in one binary"
+            );
+        }
+    }
+
     let mut unlisted: Vec<&String> = names_in_dir
         .iter()
         .filter(|name| !roots.contains(&name.as_str()))
@@ -78,7 +146,7 @@ fn every_test_file_is_listed_in_one_binary() {
     unlisted.sort();
     assert!(
         unlisted.is_empty(),
-        "these tests/*.rs files are in neither main.rs nor isolated.rs, so Cargo never runs them:\n  {}",
+        "these tests/*.rs files are in no test binary — not main.rs, not isolated.rs, and no [[test]] target in Cargo.toml — so Cargo never runs them:\n  {}",
         unlisted
             .iter()
             .map(|s| s.as_str())
@@ -95,7 +163,7 @@ fn every_test_file_is_listed_in_one_binary() {
     missing.sort();
     assert!(
         missing.is_empty(),
-        "these modules are listed but their files do not exist:\n  {}",
+        "these modules or targets are listed but their files do not exist:\n  {}",
         missing
             .iter()
             .map(|(s, root)| format!("{s} (in {root})"))

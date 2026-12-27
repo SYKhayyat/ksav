@@ -68,6 +68,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync,
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { dirOf } from "../tools/paths.mjs";
+import { isMain } from "../tools/generated.mjs";
 import { takeHeavySync } from "./rules/budget.mjs";
 
 const HERE = dirOf(import.meta.url);
@@ -128,7 +129,7 @@ const DOC_MARKED = doubledClaim(ROOT_README, "bindings", "bindings");
  * Each `why` says what a writer would see if the fence could not see it, because
  * that is the sentence that decides whether the mutant is worth keeping.
  */
-const MUTANTS = [
+export const MUTANTS = [
   {
     id: "documentation-marked-count-disagrees",
     fence: "documentation",
@@ -605,11 +606,21 @@ const MUTANTS = [
     run: ["node", "test/rules/wordimport.mjs"],
     red: /✗ wordimport · .* · each note says its footnote's words/u,
     rebuild: "build:engine",
+    // The note's blocks are walked in order now, so its first paragraph alone is
+    // kept by taking only the first block that has words in it.
     steps: [
       {
         replace: "../engine/src/docx.rs",
-        from: '        for p in kids(note, "w:p") {',
-        to: '        for p in kids(note, "w:p").into_iter().take(1) {',
+        from: [
+          "            if !text.trim().is_empty() {",
+          "                parts.push(text);",
+          "            }",
+        ].join("\n"),
+        to: [
+          "            if !text.trim().is_empty() && parts.is_empty() {",
+          "                parts.push(text);",
+          "            }",
+        ].join("\n"),
       },
     ],
   },
@@ -1095,8 +1106,26 @@ function putBuiltBack(where) {
  * browser mutant whose line is gone. A mutant like that used to be a skip, and
  * a skip does not fail the gate: four had been testing nothing since the lines
  * they edit were rewritten.
+ *
+ * Exported for `test/mutantanchor.test.mjs`, which asks every mutant the same
+ * question on every run of the suite: a rewritten reader in the engine used to
+ * be found by the mutation job alone, days later, and only because that job
+ * happened to land in the shard the stale mutant was in.
  */
-function outOfDate(mutant) {
+/**
+ * A file's text with Windows' line endings folded to `\n`.
+ *
+ * A mutant writes its anchor with `\n` between the lines. A checkout with
+ * `core.autocrlf` — every Windows one — has `\r\n` in the working tree, so a
+ * multi-line anchor was found nowhere there and the mutant read as out of date
+ * on a machine where the code was fine. Folded on the way in, the same anchor
+ * is the same anchor on both systems.
+ */
+function lf(text) {
+  return text.replace(/\r\n/gu, "\n");
+}
+
+export function outOfDate(mutant) {
   const text = new Map();
   for (const step of mutant.steps) {
     const file = step.replace ?? step.dropLine ?? step.move;
@@ -1104,7 +1133,7 @@ function outOfDate(mutant) {
     const abs = path.join(APP, file);
     if (!text.has(abs)) {
       if (!existsSync(abs)) return `${file} does not exist`;
-      text.set(abs, readFileSync(abs, "utf8"));
+      text.set(abs, lf(readFileSync(abs, "utf8")));
     }
     const before = text.get(abs);
     if (step.move) continue;
@@ -1165,7 +1194,7 @@ function apply(mutant) {
         continue;
       }
       if (!existsSync(abs)) return { red: false, why: `${file} does not exist` };
-      const before = readFileSync(abs, "utf8");
+      const before = lf(readFileSync(abs, "utf8"));
       if (!ours) saved.push([abs, before, statSync(abs)]);
       if (step.replace) {
         if (!before.includes(step.from)) return { red: false, why: `${file} does not contain ${JSON.stringify(step.from)}` };
@@ -1277,6 +1306,8 @@ function namesFence(output, mutant) {
   return pattern.test(output);
 }
 
+/** The runner: apply each chosen mutant and expect its fence to go red. */
+function main() {
 const only = process.argv.slice(2).find((a) => a !== "--apart" && !a.startsWith("-"));
 const picked = only ? MUTANTS.filter((m) => m.id.includes(only) || m.fence.includes(only)) : MUTANTS;
 
@@ -1372,3 +1403,6 @@ console.log(
   `\nmutants${shardLabel ? ` (${shardLabel})` : ""} · ${killed} killed, ${survived.length} survived, ${skipped.length} skipped of ${chosen.length}`,
 );
 process.exitCode = survived.length ? 1 : 0;
+}
+
+if (isMain(import.meta.url)) main();
